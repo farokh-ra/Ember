@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         val coreHost = (application as EmberApplication).coreHost
 
         setContent {
+            val importPicker = rememberAndroidImportPicker()
             val controller =
                 rememberSaveable(
                     saver =
@@ -58,7 +59,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            NexusApp(controller = controller)
+            NexusApp(controller = controller, importPicker = importPicker)
         }
     }
 }

@@ -224,6 +224,7 @@ All production methods are available on both Android and Windows. Method IDs are
 | 0x0402 | `store.set_quota` | S | `quota_bytes` | Effective quota, usage, free space, reserve, and storage health. |
 | 0x0403 | `store.cleanup_preview` | S | none | Reclaimable bytes and items requiring confirmation. |
 | 0x0404 | `store.cleanup` | A | `selection` | `store.cleanup_completed` with reclaimed bytes. |
+| 0x0405 | `store.list_imports` | S | `cursor?`, `limit?` | Imported files that no publication has adopted: content ID, display name, size, import time, verification, plus `next_cursor` and `total`. |
 | 0x0501 | `publication.create` | A | `content_id`, `display_filename`, `description?`, `category?`, `tags?`, `parent_content_id?`, `parent_publication_id?` | `publication.published` with publication ID, announcement and provider outcome, serving, availability, and preview. |
 | 0x0502 | `publication.unpublish` | A | `publication_id`, `confirmation` | `publication.unpublished` with tombstone ID, withdrawal outcome, limits, and retained local bytes. |
 | 0x0503 | `publication.get` | S | `publication_id` | Local or cached record, tombstone, signature, serving, availability, and preview. |
@@ -273,7 +274,17 @@ All production methods are available on both Android and Windows. Method IDs are
 
 Method IDs are grouped by domain. A future minor ABI may add methods in unused IDs; a released ID is never renumbered. Unknown IDs return `NEXUS_STATUS_UNSUPPORTED` with a domain error.
 
-Stage 18 implements fifty-one callable methods: `system.info`, `system.health`, `system.snapshot`, the three `profile.*` methods above, the five `publication.*` methods above, `store.usage`, `store.set_quota`, the thirteen `network.*` methods above, the three search and Explore methods above, the six `download.*` methods, the six `replica.*` methods, the two `hosting.*` methods, the six `security.*` methods above, `test.echo`, and `test.fault`. Stage 21 adds `identity.create` and `identity.status`, for fifty-three callable methods. Every other row above is reserved for its owning stage and currently returns `NEXUS_STATUS_UNSUPPORTED`. `test.*` additionally requires `enable_test_methods` in the config.
+Stage 18 implements fifty-one callable methods: `system.info`, `system.health`, `system.snapshot`, the three `profile.*` methods above, the five `publication.*` methods above, `store.usage`, `store.set_quota`, the thirteen `network.*` methods above, the three search and Explore methods above, the six `download.*` methods, the six `replica.*` methods, the two `hosting.*` methods, the six `security.*` methods above, `test.echo`, and `test.fault`. Stage 21 adds `identity.create`, `identity.status`, and `store.list_imports`, for fifty-four callable methods. Every other row above is reserved for its owning stage and currently returns `NEXUS_STATUS_UNSUPPORTED`. `test.*` additionally requires `enable_test_methods` in the config.
+
+### 6.0 Local import and library semantics
+
+- `store.list_imports` lists only content retained by a `local_import` reference, which the streaming import pipeline (`import_begin`, `import_write`, `import_finish`) creates. A publication, replica, or retained download that adopts the bytes removes the pending entry, so the library never duplicates a published file.
+- `display_name` is the sanitized name supplied at import time and is stored in the `local_imports` table (schema version 12). Imports created before that table existed are still listed with the generic name `Imported file`.
+- `size_bytes` is the verified blob size. `verified` reports whether the managed blob currently matches its content ID; it is not a signature or a publication check.
+- `imported_at_ms` is the original import time in Unix milliseconds. Re-importing identical bytes keeps one entry and updates only the display name.
+- Pages are ordered by content ID. `next_cursor` is the last content ID of the page, or `null` when no further page exists; `total` is the number of distinct pending imports. `limit` is 1–100 and defaults to 50.
+- The streaming import path accepts 1 byte to 4 GiB in chunks of at most 1 MiB. `import_finish` returns `content_id`, `size`, `manifest_root`, `chunk_size`, `display_name`, and `already_present`; it never publishes or announces anything.
+- An invalid cursor or out-of-range limit returns the domain error `invalid_argument`; an absent core returns `NEXUS_STATUS_INVALID_ARGUMENT` from the ABI.
 
 ### 6.1 Network method semantics
 
