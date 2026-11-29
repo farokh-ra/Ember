@@ -10,7 +10,10 @@ use nexus_crypto::{DomainTag, SignatureBytes, Value};
 use nexus_identity::{Identity, IdentityError, IdentityVault, LocalEncryptionKey};
 use nexus_net::{Network, NetworkConfig, NetworkState, NetworkStatus, PeerDiscovery, PeerSnapshot};
 use nexus_protocol::index_provider_key;
-use nexus_store::{MAX_FILE_SIZE, QuotaPolicy, QuotaUsage, Store, StoreConfig, StoreError, safe_display_name};
+use nexus_store::{
+    ContentState, LocalImportRecord, MAX_FILE_SIZE, QuotaPolicy, QuotaUsage, Store, StoreConfig, StoreError,
+    safe_display_name,
+};
 
 use crate::config::CoreConfig;
 use crate::downloads::{CoreFileProvider, DOWNLOAD_WORKERS};
@@ -489,12 +492,14 @@ impl Engine {
         let result = (|| -> Result<Vec<u8>, CoreError> {
             self.store
                 .put_manifest(&finished.manifest_root, &finished.manifest_bytes)?;
-            self.store.import_local_staged(
+            let imported = self.store.import_local_staged(
                 &finished.path,
                 &finished.content_id,
                 finished.size,
                 &format!("import-{import_id}"),
             )?;
+            self.store
+                .record_local_import(&finished.content_id, &finished.display_name)?;
             let summary = Value::Map(vec![
                 (
                     Value::Text("content_id".to_owned()),
@@ -512,6 +517,10 @@ impl Engine {
                 (
                     Value::Text("display_name".to_owned()),
                     Value::Text(finished.display_name.clone()),
+                ),
+                (
+                    Value::Text("already_present".to_owned()),
+                    Value::Bool(imported.already_present),
                 ),
             ])
             .to_canonical_bytes_with_limits(crate::envelope::RESPONSE_LIMITS)
@@ -545,6 +554,7 @@ impl Engine {
             0x0303 => self.profile_lookup(&params),
             0x0401 => self.store_usage().map(MethodOutcome::Result),
             0x0402 => self.store_set_quota(&params),
+            0x0405 => self.store_list_imports(&params),
             0x0501 => self.publication_create(&params),
             0x0502 => self.publication_unpublish(&params),
             0x0503 => self.publication_get(&params),
@@ -836,6 +846,54 @@ impl Engine {
             quota.quota_bytes(),
             quota.reserve_bytes(),
         ))
+    }
+
+    /// Lists locally imported files that no publication has adopted yet.
+    fn store_list_imports(&self, params: &Value) -> Result<MethodOutcome, CoreError> {
+        self.require_running()?;
+        let limit = match optional_unsigned(params, "limit") {
+            Ok(value) => value.unwrap_or(50),
+            Err(error) => return Ok(MethodOutcome::Domain(DomainError::from(error))),
+        };
+        if !(1..=100).contains(&limit) {
+            return Ok(MethodOutcome::Domain(DomainError::invalid(
+                "limit must be between 1 and 100",
+            )));
+        }
+        let cursor = match map_get(params, "cursor") {
+            None | Some(Value::Null) => None,
+            Some(Value::Text(text)) => {
+                if !is_lower_hex_sha256(text) {
+                    return Ok(MethodOutcome::Domain(DomainError::invalid(
+                        "cursor must be a 32-byte hex content ID",
+                    )));
+                }
+                Some(text.clone())
+            }
+            Some(_) => {
+                return Ok(MethodOutcome::Domain(DomainError::invalid("cursor must be text")));
+            }
+        };
+        let requested = usize::try_from(limit).unwrap_or(usize::MAX);
+        let mut records = self.store.local_imports(cursor.as_deref(), requested + 1)?;
+        let has_more = records.len() > requested;
+        records.truncate(requested);
+        let next_cursor = if has_more {
+            records
+                .last()
+                .map_or(Value::Null, |record| Value::Text(record.content_id.clone()))
+        } else {
+            Value::Null
+        };
+        let total = self.store.local_import_count()?;
+        Ok(MethodOutcome::Result(Value::Map(vec![
+            (
+                Value::Text("imports".to_owned()),
+                Value::Array(records.iter().map(local_import_value).collect()),
+            ),
+            (Value::Text("next_cursor".to_owned()), next_cursor),
+            (Value::Text("total".to_owned()), Value::Unsigned(total)),
+        ])))
     }
 
     /// Changes the persisted managed quota without evicting existing data.
@@ -1844,6 +1902,35 @@ fn identity_value(status: &IdentityStatus) -> Value {
             ),
         ]),
     }
+}
+
+fn is_lower_hex_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .chars()
+            .all(|character| matches!(character, '0'..='9' | 'a'..='f'))
+}
+
+fn local_import_value(record: &LocalImportRecord) -> Value {
+    Value::Map(vec![
+        (
+            Value::Text("content_id".to_owned()),
+            Value::Text(record.content_id.clone()),
+        ),
+        (
+            Value::Text("display_name".to_owned()),
+            Value::Text(record.display_name.clone()),
+        ),
+        (Value::Text("size_bytes".to_owned()), Value::Unsigned(record.size_bytes)),
+        (
+            Value::Text("imported_at_ms".to_owned()),
+            Value::Unsigned(record.imported_at.saturating_mul(1000)),
+        ),
+        (
+            Value::Text("verified".to_owned()),
+            Value::Bool(record.state == ContentState::Verified),
+        ),
+    ])
 }
 
 fn locked_error(reason: &str) -> DomainError {

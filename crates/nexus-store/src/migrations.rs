@@ -71,10 +71,15 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         name: "local security controls",
         sql: include_str!("../migrations/0011_security_hardening.sql"),
     },
+    Migration {
+        version: 12,
+        name: "local import display metadata",
+        sql: include_str!("../migrations/0012_local_import_metadata.sql"),
+    },
 ];
 
 /// Newest schema version understood by this build.
-pub(crate) const LATEST_VERSION: i64 = 11;
+pub(crate) const LATEST_VERSION: i64 = 12;
 
 /// Runs all outstanding migrations on the writer connection.
 pub(crate) fn run(conn: &mut Connection) -> StoreResult<()> {
@@ -253,6 +258,7 @@ mod tests {
             "tombstones",
             "contents",
             "content_refs",
+            "local_imports",
             "downloads",
             "replicas",
             "peers",

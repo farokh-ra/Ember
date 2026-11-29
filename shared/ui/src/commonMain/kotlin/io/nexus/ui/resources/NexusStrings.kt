@@ -63,6 +63,7 @@ public interface NexusStrings {
     // Navigation.
     public val navExplore: String
     public val navSearch: String
+    public val navLibrary: String
     public val navDownloads: String
     public val navHosted: String
     public val navSettings: String
@@ -341,6 +342,30 @@ public interface NexusStrings {
     public val publishButton: String
     public val publishButtonNote: String
 
+    // Local library.
+    public val libraryTitle: String
+    public val librarySubtitle: String
+    public val libraryLocalOnlyTitle: String
+    public val libraryLocalOnlyBody: String
+    public val libraryImport: String
+    public val libraryImporting: String
+    public val libraryImportDone: (String) -> String
+    public val libraryImportDuplicate: (String) -> String
+    public val libraryImportFailed: String
+    public val libraryImportUnavailable: String
+    public val libraryEmptyTitle: String
+    public val libraryEmptyBody: String
+    public val libraryErrorTitle: String
+    public val libraryErrorBody: String
+    public val libraryRetry: String
+    public val libraryUnavailableTitle: String
+    public val libraryUnavailableBody: String
+    public val libraryNotPublished: String
+    public val libraryVerified: String
+    public val libraryUnverified: String
+    public val libraryFileCount: (Int) -> String
+    public val libraryShowingCount: (Int, Int) -> String
+
     // Downloads.
     public val downloadsTitle: String
     public val downloadsSubtitle: String
@@ -587,6 +612,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val navSearch: String = "Search"
     override val navDownloads: String = "Downloads"
     override val navHosted: String = "Hosted"
+    override val navLibrary: String = "Library"
     override val navSettings: String = "Settings"
     override val navProfile: String = "Profile"
     override val navNetwork: String = "Network status"
@@ -942,6 +968,42 @@ public object EnglishNexusStrings : NexusStrings {
     override val publishButton: String = "Publish (demo only)"
     override val publishButtonNote: String =
         "The Rust core handles real imports, signing, and serving. This preview does not publish anything."
+
+    override val libraryTitle: String = "Library"
+    override val librarySubtitle: String =
+        "Files imported into this device. They are stored locally and are not published or shared."
+    override val libraryLocalOnlyTitle: String = "Local files only"
+    override val libraryLocalOnlyBody: String =
+        "Imported files stay on this device. Publishing, serving, and networking arrive in a later build, " +
+            "so nothing here is visible to anyone else."
+    override val libraryImport: String = "Import a file"
+    override val libraryImporting: String = "Importing…"
+    override val libraryImportDone: (String) -> String = { name -> "Imported $name" }
+    override val libraryImportDuplicate: (String) -> String =
+        { name -> "$name was already in the library; its name was updated." }
+    override val libraryImportFailed: String =
+        "The file could not be imported. Nothing was saved."
+    override val libraryImportUnavailable: String =
+        "This build cannot open a file picker, so importing is unavailable."
+    override val libraryEmptyTitle: String = "No imported files yet"
+    override val libraryEmptyBody: String =
+        "Import a file to keep a verified local copy. It stays on this device and is not shared."
+    override val libraryErrorTitle: String = "The library could not be read"
+    override val libraryErrorBody: String =
+        "The local core did not return the imported file list. Your files were not changed."
+    override val libraryRetry: String = "Try again"
+    override val libraryUnavailableTitle: String = "Local core is not running"
+    override val libraryUnavailableBody: String =
+        "The library needs the local core. Restart Ember to try again; no file was changed."
+    override val libraryNotPublished: String = "Not published"
+    override val libraryVerified: String = "Bytes verified"
+    override val libraryUnverified: String = "Not verified yet"
+    override val libraryFileCount: (Int) -> String = { count ->
+        if (count == 1) "1 imported file" else "$count imported files"
+    }
+    override val libraryShowingCount: (Int, Int) -> String = { shown, total ->
+        "Showing $shown of $total imported files."
+    }
 
     override val downloadsTitle: String = "Downloads"
     override val downloadsSubtitle: String =
