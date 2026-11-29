@@ -212,11 +212,11 @@ All production methods are available on both Android and Windows. Method IDs are
 | 0x0101 | `system.info` | S | none | App/core/protocol/schema versions, platform, capabilities. |
 | 0x0102 | `system.health` | S | none | Core state, network state, storage health, queue depth. |
 | 0x0103 | `system.snapshot` | S | `sections` | Consistent UI snapshot for startup and resume. |
-| 0x0201 | `identity.create` | S | `display_name?` | Identity ID, created timestamp, backup warning flag. |
-| 0x0202 | `identity.status` | S | none | Locked or ready, identity ID, key format version. |
-| 0x0203 | `identity.export_backup` | A | `passphrase` | `identity.backup_ready` with bounded backup bytes. |
-| 0x0204 | `identity.restore_backup` | A | `passphrase`, `backup_bytes` | `identity.restored` with identity ID. |
-| 0x0205 | `identity.reset` | A | `confirmation` | `identity.reset_completed`; destructive and explicit. |
+| 0x0201 | `identity.create` | S | `display_name?` | `state` = `ready`, identity ID, created timestamp, key format version, backup warning flag, and whether a local profile draft was saved. |
+| 0x0202 | `identity.status` | S | none | `state` = `absent`, `locked`, or `ready`, plus identity ID and key format version when ready. |
+| 0x0203 | `identity.export_backup` | A | `passphrase` | `identity.backup_ready` with bounded backup bytes. Not implemented yet. |
+| 0x0204 | `identity.restore_backup` | A | `passphrase`, `backup_bytes` | `identity.restored` with identity ID. Not implemented yet. |
+| 0x0205 | `identity.reset` | A | `confirmation` | `identity.reset_completed`; destructive and explicit. Not implemented yet. |
 | 0x0301 | `profile.get_local` | S | none | Local identity ID, profile or null, lifecycle state, freshness, retained conflicts, and verification state. |
 | 0x0302 | `profile.publish` | A | `display_name?`, `username?`, `bio?`, `avatar_content_id?`, `publication_refs?`, `publish?`, `expected_revision?` | `profile.draft_saved` when `publish` is false, otherwise `profile.published` with revision and announcement outcome. |
 | 0x0303 | `profile.lookup` | A | `identity_id` | `profile.lookup_completed` with a verified record, freshness, conflicts, and username-label collisions. |
@@ -273,7 +273,7 @@ All production methods are available on both Android and Windows. Method IDs are
 
 Method IDs are grouped by domain. A future minor ABI may add methods in unused IDs; a released ID is never renumbered. Unknown IDs return `NEXUS_STATUS_UNSUPPORTED` with a domain error.
 
-Stage 18 implements fifty-one callable methods: `system.info`, `system.health`, `system.snapshot`, the three `profile.*` methods above, the five `publication.*` methods above, `store.usage`, `store.set_quota`, the thirteen `network.*` methods above, the three search and Explore methods above, the six `download.*` methods, the six `replica.*` methods, the two `hosting.*` methods, the six `security.*` methods above, `test.echo`, and `test.fault`. Every other row above is reserved for its owning stage and currently returns `NEXUS_STATUS_UNSUPPORTED`. `test.*` additionally requires `enable_test_methods` in the config.
+Stage 18 implements fifty-one callable methods: `system.info`, `system.health`, `system.snapshot`, the three `profile.*` methods above, the five `publication.*` methods above, `store.usage`, `store.set_quota`, the thirteen `network.*` methods above, the three search and Explore methods above, the six `download.*` methods, the six `replica.*` methods, the two `hosting.*` methods, the six `security.*` methods above, `test.echo`, and `test.fault`. Stage 21 adds `identity.create` and `identity.status`, for fifty-three callable methods. Every other row above is reserved for its owning stage and currently returns `NEXUS_STATUS_UNSUPPORTED`. `test.*` additionally requires `enable_test_methods` in the config.
 
 ### 6.1 Network method semantics
 
@@ -393,6 +393,16 @@ Stage 18 implements fifty-one callable methods: `system.info`, `system.health`, 
 - `security.notices` always returns `auto_execute: false` and `previews: "delegated"`. Its notices cover no automatic execution, delegated previews, identity/key backup, public visibility of published records, and the local-only nature of blocking.
 - `download.started`, `download.resumed`, `download.completed`, and `download.list` include a `safety` map with `category`, `warn`, `message`, `auto_execute: false`, and `preview: "delegated"`. Categories are `document`, `media`, `archive`, `executable`, `script`, and `unknown`; the UI must show the warning before delegating the file to a platform handler.
 
+### 6.10 Identity method semantics
+
+- `identity.create` and `identity.status` require a running core; otherwise they return a domain `conflict` ("The core is not running.").
+- `identity.create` generates a local keypair, seals it under the app-private data root with the local encryption key, and only then marks the identity ready. The result contains `state` = `ready`, `identity_id`, `created_at_ms`, `key_format_version` = 1, and `backup_warning` = true because no backup exists yet.
+- Creating while an identity is already ready returns `conflict`. Creating while the identity file exists but cannot be unlocked returns `locked` with a stable `reason` such as `identity_locked` or `local_secret_invalid`; it never overwrites or deletes the existing identity.
+- When `display_name` is present, the core also saves a local profile draft through the `profile.publish` path with `publish` = false and reports `profile_saved` = true. Nothing is signed for the network, published, announced, or sent to a peer. An invalid display name leaves `profile_saved` = false without failing identity creation.
+- A successful creation emits one durable `identity.ready` event with `identity_id`. On later starts, a readable identity file emits `identity.ready`; an unreadable one emits `identity.locked` with the reason.
+- `identity.status` returns `state` = `absent`, `locked`, or `ready`, the `reason` when locked, and `identity_id` plus `key_format_version` when ready. It never returns key material or local paths.
+- Backup export, restore, and reset (0x0203-0x0205) are reserved and return `NEXUS_STATUS_UNSUPPORTED`. Until they land, there is no in-app recovery path.
+
 ## 7. Domain error codes
 
 | Code | Retryable | Typical cause |
@@ -488,7 +498,7 @@ NexusStatus nexus_core_export_close(
 
 Events use the envelope in section 5.4.
 
-Stage 08 emits `core.state` (`created`, `starting`, `running`, `stopping`, `stopped`, `failed`), `core.stopped`, `identity.ready`, `identity.locked`, and the `test.progress` / `test.completed` / `test.failed` / `test.cancelled` family. Stage 09 adds the `network.state` / `network.peer_event` reports and the `network.reconnect_*`, `network.connect_*`, and `network.test_*` terminal events. Stage 10 adds the `network.discovery_*` terminal events. Stage 11 extends the peer and connect events with path and relay fields; no new event type is added. Stage 12 adds the `download.*` transfer family. Stage 13 adds the `profile.*` signed-profile family. Stage 14 adds the `publication.*` publishing family. Stage 15 adds the `replica.*` hosting family and `hosting.limits_changed`. Stage 16 adds `search.result_page` and `search.completed`; Explore is synchronous and emits no events. Stage 17 extends the `download.*` events with chunk counters and observed per-source statistics; no new event type is added. Stage 18 adds `security.peer_blocked` and `security.peer_unblocked` and attaches a `safety` map to download events and listings; downloads are never executed. The remaining rows are reserved for their owning stages; they are documented now so IDs and semantics do not drift.
+Stage 08 emits `core.state` (`created`, `starting`, `running`, `stopping`, `stopped`, `failed`), `core.stopped`, `identity.ready`, `identity.locked`, and the `test.progress` / `test.completed` / `test.failed` / `test.cancelled` family. Stage 09 adds the `network.state` / `network.peer_event` reports and the `network.reconnect_*`, `network.connect_*`, and `network.test_*` terminal events. Stage 10 adds the `network.discovery_*` terminal events. Stage 11 extends the peer and connect events with path and relay fields; no new event type is added. Stage 12 adds the `download.*` transfer family. Stage 13 adds the `profile.*` signed-profile family. Stage 14 adds the `publication.*` publishing family. Stage 15 adds the `replica.*` hosting family and `hosting.limits_changed`. Stage 16 adds `search.result_page` and `search.completed`; Explore is synchronous and emits no events. Stage 17 extends the `download.*` events with chunk counters and observed per-source statistics; no new event type is added. Stage 18 adds `security.peer_blocked` and `security.peer_unblocked` and attaches a `safety` map to download events and listings; downloads are never executed. Stage 21 implements `identity.create` and emits the already documented `identity.ready` event from that path as well as from startup. The remaining rows are reserved for their owning stages; they are documented now so IDs and semantics do not drift.
 
 | Event | Meaning | Data |
 |---|---|---|
