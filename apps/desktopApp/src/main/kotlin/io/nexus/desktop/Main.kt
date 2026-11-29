@@ -61,7 +61,11 @@ fun main() =
         }
         val controller =
             remember(coreHost) {
-                NexusAppController(themeStore = themeStore, coreStatus = coreHost.status)
+                NexusAppController(
+                    themeStore = themeStore,
+                    coreStatus = coreHost.status,
+                    identityGateway = coreHost,
+                )
             }
 
         Window(

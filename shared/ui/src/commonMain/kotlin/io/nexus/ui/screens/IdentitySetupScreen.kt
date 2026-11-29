@@ -25,11 +25,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
-import io.nexus.presentation.identity.BioError
 import io.nexus.presentation.identity.DisplayNameError
 import io.nexus.presentation.identity.IdentityDraft
 import io.nexus.ui.components.NexusBackButton
-import io.nexus.ui.components.NexusDemoBadge
 import io.nexus.ui.components.NexusDivider
 import io.nexus.ui.components.NexusInfoBanner
 import io.nexus.ui.components.NexusPrimaryButton
@@ -43,16 +41,19 @@ import io.nexus.ui.theme.NexusSizes
 import io.nexus.ui.theme.NexusSpacing
 
 /**
- * Local identity setup prototype.
+ * Local identity setup.
  *
- * Validation is real; key generation and storage are not. The screen says so
- * repeatedly so a demo profile is never mistaken for a persisted identity.
+ * Validation is local and the identity is created by the native core through
+ * the platform shell. The screen states plainly that only a local profile
+ * draft is saved and that there is no central recovery.
  */
 @Composable
 public fun IdentitySetupScreen(
     onContinue: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    busy: Boolean = false,
+    failed: Boolean = false,
 ) {
     val strings = LocalNexusStrings.current
     var draft by remember { mutableStateOf(IdentityDraft()) }
@@ -61,7 +62,6 @@ public fun IdentitySetupScreen(
     val focusManager = LocalFocusManager.current
 
     val nameError = draft.displayNameError.takeIf { attempted }
-    val bioError = draft.bioError.takeIf { attempted }
 
     BoxWithConstraints(
         modifier =
@@ -99,7 +99,6 @@ public fun IdentitySetupScreen(
                         },
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                NexusDemoBadge()
             }
             Text(
                 text = strings.identityBody,
@@ -107,12 +106,14 @@ public fun IdentitySetupScreen(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            NexusInfoBanner(
-                title = strings.demoContent,
-                body = strings.identityDemoNote,
-                tone = StatusTone.CAUTION,
-                icon = NexusIcons.Info,
-            )
+            if (failed) {
+                NexusInfoBanner(
+                    title = strings.identityCreateFailed,
+                    body = strings.identityCreateFailedDetail,
+                    tone = StatusTone.CAUTION,
+                    icon = NexusIcons.Warning,
+                )
+            }
             if (expanded) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -124,8 +125,8 @@ public fun IdentitySetupScreen(
                         draft = draft,
                         onDraftChange = { draft = it },
                         nameError = nameError,
-                        bioError = bioError,
                         focusRequester = focusRequester,
+                        busy = busy,
                         onContinue = {
                             attempted = true
                             if (draft.canContinue) {
@@ -149,8 +150,8 @@ public fun IdentitySetupScreen(
                     draft = draft,
                     onDraftChange = { draft = it },
                     nameError = nameError,
-                    bioError = bioError,
                     focusRequester = focusRequester,
+                    busy = busy,
                     onContinue = {
                         attempted = true
                         if (draft.canContinue) {
@@ -172,8 +173,8 @@ private fun IdentityForm(
     draft: IdentityDraft,
     onDraftChange: (IdentityDraft) -> Unit,
     nameError: DisplayNameError?,
-    bioError: BioError?,
     focusRequester: FocusRequester,
+    busy: Boolean,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -182,11 +183,6 @@ private fun IdentityForm(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(NexusSpacing.lg),
     ) {
-        Text(
-            text = strings.demoContent,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         OutlinedTextField(
             modifier =
                 Modifier
@@ -194,6 +190,7 @@ private fun IdentityForm(
                     .focusRequester(focusRequester),
             value = draft.displayName,
             onValueChange = { onDraftChange(draft.copy(displayName = it)) },
+            enabled = !busy,
             label = { Text(strings.identityNameLabel) },
             placeholder = { Text(strings.identityNamePlaceholder) },
             singleLine = true,
@@ -209,34 +206,15 @@ private fun IdentityForm(
                 )
             },
         )
-        OutlinedTextField(
-            modifier = Modifier.fillMaxWidth(),
-            value = draft.bio,
-            onValueChange = { onDraftChange(draft.copy(bio = it)) },
-            label = { Text(strings.identityBioLabel) },
-            placeholder = { Text(strings.identityBioPlaceholder) },
-            minLines = 3,
-            maxLines = 5,
-            isError = bioError != null,
-            supportingText = {
-                Text(
-                    text =
-                        bioError?.let { bioErrorText(it, strings) }
-                            ?: strings.identityBioCounter(
-                                draft.bio.length,
-                                IdentityDraft.MAX_BIO_LENGTH,
-                            ),
-                )
-            },
-        )
         NexusPrimaryButton(
             modifier = Modifier.fillMaxWidth(),
-            text = strings.identityContinue,
+            text = if (busy) strings.identityCreating else strings.identityContinue,
             onClick = onContinue,
+            enabled = !busy,
             icon = NexusIcons.ChevronRight,
         )
         Text(
-            text = strings.identityDemoNote,
+            text = strings.identityLocalNote,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -276,12 +254,4 @@ private fun displayNameErrorText(
         DisplayNameError.EMPTY -> strings.identityNameErrorEmpty
         DisplayNameError.TOO_SHORT -> strings.identityNameErrorTooShort
         DisplayNameError.TOO_LONG -> strings.identityNameErrorTooLong
-    }
-
-private fun bioErrorText(
-    error: BioError,
-    strings: NexusStrings,
-): String =
-    when (error) {
-        BioError.TOO_LONG -> strings.identityBioErrorTooLong
     }
