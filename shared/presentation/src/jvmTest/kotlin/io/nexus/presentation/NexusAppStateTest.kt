@@ -19,7 +19,7 @@ class NexusAppStateTest {
         assertEquals(PreviewScenario.READY, state.previewScenario)
         assertEquals(PreviewNetworkState.ONLINE, state.previewNetwork)
         assertFalse(state.demoMode)
-        assertNull(state.demoDisplayName)
+        assertNull(state.displayName)
     }
 
     @Test
@@ -33,14 +33,14 @@ class NexusAppStateTest {
         assertEquals(AppDestination.Explore, state.destination)
         assertEquals(listOf(AppDestination.Explore), state.navigation.backStack)
         assertTrue(state.demoMode)
-        assertEquals("Sam Rivera", state.demoDisplayName)
+        assertEquals("Sam Rivera", state.displayName)
     }
 
     @Test
     fun defaultDemoProfileIsUsedWhenOnboardingIsSkipped() {
         val state = NexusAppState.initial().completeDemoOnboarding()
 
-        assertEquals(DemoCatalog.profile.displayName, state.demoDisplayName)
+        assertEquals(DemoCatalog.profile.displayName, state.displayName)
     }
 
     @Test

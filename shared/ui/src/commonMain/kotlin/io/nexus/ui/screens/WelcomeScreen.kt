@@ -23,8 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import io.nexus.core.api.IdentityAvailability
+import io.nexus.ui.LocalIdentityStatus
 import io.nexus.ui.components.NexusBackButton
-import io.nexus.ui.components.NexusDemoBadge
 import io.nexus.ui.components.NexusInfoBanner
 import io.nexus.ui.components.NexusPrimaryButton
 import io.nexus.ui.components.NexusSecondaryButton
@@ -35,15 +36,17 @@ import io.nexus.ui.theme.NexusBreakpoints
 import io.nexus.ui.theme.NexusSizes
 import io.nexus.ui.theme.NexusSpacing
 
-/** First-launch welcome and honest preview introduction. */
+/** First-launch welcome and honest introduction to the local identity. */
 @Composable
 public fun WelcomeScreen(
-    onOpenDemo: () -> Unit,
-    onSetupIdentity: () -> Unit,
+    onCreateIdentity: () -> Unit,
+    onPreviewDemo: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
     val strings = LocalNexusStrings.current
+    val identityStatus = LocalIdentityStatus.current
+    val identityLocked = identityStatus.availability == IdentityAvailability.LOCKED
     BoxWithConstraints(
         modifier =
             modifier
@@ -68,12 +71,6 @@ public fun WelcomeScreen(
                 Spacer(modifier = Modifier.weight(1f))
                 if (onBack != null) {
                     NexusBackButton(onBack = onBack)
-                } else {
-                    Text(
-                        text = strings.previewLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
             Spacer(modifier = Modifier.height(NexusSpacing.xl))
@@ -103,13 +100,14 @@ public fun WelcomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(NexusSpacing.md)) {
                     NexusPrimaryButton(
                         text = strings.welcomePrimary,
-                        onClick = onOpenDemo,
-                        icon = NexusIcons.Explore,
+                        onClick = onCreateIdentity,
+                        enabled = !identityLocked,
+                        icon = NexusIcons.User,
                     )
                     NexusSecondaryButton(
                         text = strings.welcomeSecondary,
-                        onClick = onSetupIdentity,
-                        icon = NexusIcons.User,
+                        onClick = onPreviewDemo,
+                        icon = NexusIcons.Explore,
                     )
                 }
             } else {
@@ -117,30 +115,30 @@ public fun WelcomeScreen(
                     NexusPrimaryButton(
                         modifier = Modifier.fillMaxWidth(),
                         text = strings.welcomePrimary,
-                        onClick = onOpenDemo,
-                        icon = NexusIcons.Explore,
+                        onClick = onCreateIdentity,
+                        enabled = !identityLocked,
+                        icon = NexusIcons.User,
                     )
                     NexusSecondaryButton(
                         modifier = Modifier.fillMaxWidth(),
                         text = strings.welcomeSecondary,
-                        onClick = onSetupIdentity,
-                        icon = NexusIcons.User,
+                        onClick = onPreviewDemo,
+                        icon = NexusIcons.Explore,
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                NexusDemoBadge()
-                Spacer(modifier = Modifier.size(NexusSpacing.sm))
-                Text(
-                    text = strings.previewLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (identityStatus.availability == IdentityAvailability.LOCKED) {
+                NexusInfoBanner(
+                    title = strings.welcomeLockedTitle,
+                    body = strings.welcomeLockedBody,
+                    tone = io.nexus.ui.components.StatusTone.CAUTION,
+                    icon = NexusIcons.Warning,
                 )
             }
             NexusInfoBanner(
-                title = strings.welcomeDemoNoticeTitle,
-                body = strings.welcomeDemoNoticeBody,
-                tone = io.nexus.ui.components.StatusTone.CAUTION,
+                title = strings.welcomeSampleNoticeTitle,
+                body = strings.welcomeSampleNoticeBody,
+                tone = io.nexus.ui.components.StatusTone.INFO,
                 icon = NexusIcons.Info,
             )
             Spacer(modifier = Modifier.height(NexusSpacing.sm))

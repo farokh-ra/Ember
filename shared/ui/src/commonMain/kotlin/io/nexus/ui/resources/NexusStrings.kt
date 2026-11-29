@@ -3,7 +3,7 @@ package io.nexus.ui.resources
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /**
- * All user-facing copy used by Stage 04.
+ * All user-facing copy used by the shared UI.
  *
  * Copy lives here rather than in screens so a resource-backed provider can be
  * added in the localisation stage without rewriting screen composables. Data
@@ -96,8 +96,8 @@ public interface NexusStrings {
     public val welcomeBody: String
     public val welcomePrimary: String
     public val welcomeSecondary: String
-    public val welcomeDemoNoticeTitle: String
-    public val welcomeDemoNoticeBody: String
+    public val welcomeSampleNoticeTitle: String
+    public val welcomeSampleNoticeBody: String
     public val welcomeValueLocalTitle: String
     public val welcomeValueLocalBody: String
     public val welcomeValueHonestTitle: String
@@ -105,6 +105,8 @@ public interface NexusStrings {
     public val welcomeValueCrossPlatformTitle: String
     public val welcomeValueCrossPlatformBody: String
     public val welcomeFooter: String
+    public val welcomeLockedTitle: String
+    public val welcomeLockedBody: String
 
     // Identity setup.
     public val identityTitle: String
@@ -117,8 +119,11 @@ public interface NexusStrings {
     public val identityPublicBody: String
     public val identityNoRecoveryTitle: String
     public val identityNoRecoveryBody: String
-    public val identityDemoNote: String
+    public val identityLocalNote: String
     public val identityContinue: String
+    public val identityCreating: String
+    public val identityCreateFailed: String
+    public val identityCreateFailedDetail: String
     public val identityNameErrorEmpty: String
     public val identityNameErrorTooShort: String
     public val identityNameErrorTooLong: String
@@ -431,6 +436,20 @@ public interface NexusStrings {
     public val settingsDiagnostics: String
     public val settingsDiagnosticsExport: String
     public val settingsDiagnosticsBody: String
+    public val settingsCoreStatus: String
+    public val settingsCoreProtocol: String
+    public val settingsCoreDetail: String
+    public val settingsIdentityStatus: String
+    public val settingsIdentityId: String
+    public val identityStatusAbsent: String
+    public val identityStatusLocked: String
+    public val identityStatusReady: String
+    public val identityStatusUnavailable: String
+    public val coreStatusReady: String
+    public val coreStatusStarting: String
+    public val coreStatusDegraded: String
+    public val coreStatusStopped: String
+    public val coreStatusUnavailable: String
     public val settingsPrivacyTitle: String
     public val settingsPrivacyBody: String
     public val settingsAbout: String
@@ -511,15 +530,17 @@ public interface NexusStrings {
     public val networkPreviewBody: String
 }
 
+/** English catalogue. The flat list is intentionally one object so lookups stay cheap. */
+@Suppress("LargeClass")
 public object EnglishNexusStrings : NexusStrings {
     override val appName: String = "Ember"
     override val appTagline: String = "Local-first file sharing"
-    override val previewLabel: String = "Stage 04 UI preview"
+    override val previewLabel: String = "Prototype UI"
     override val demoBadge: String = "DEMO DATA"
-    override val demoBannerShort: String = "Preview build — network features are inactive"
+    override val demoBannerShort: String = "Prototype build — some screens use sample data"
     override val demoBannerBody: String =
-        "Identity, publishing, downloads, hosting, and networking are not active in Stage 04. " +
-            "Everything shown is sample data."
+        "Identity and core lifecycle are real. Explore, search, publish, downloads, hosting, " +
+            "and networking still show sample data."
     override val demoContent: String = "Demo content"
     override val sampleRecord: String = "Sample record"
     override val sampleDownload: String = "Sample transfer"
@@ -556,7 +577,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val settings: String = "Settings"
     override val networkStatus: String = "Network status"
     override val publish: String = "Publish"
-    override val versionLine: String = "Ember 0.1.0 · Stage 04"
+    override val versionLine: String = "Ember 0.1.0 · Prototype build"
     override val sourceCount: (Int) -> String = { count -> "Sources: $count" }
     override val recordsCount: (Int) -> String = { count -> "$count records" }
     override val lastSeen: (String) -> String = { value -> "Last seen: $value" }
@@ -595,16 +616,17 @@ public object EnglishNexusStrings : NexusStrings {
         "The local data store is unavailable. Retry, or open Settings for diagnostics."
     override val stateDemoNote: String = "Demo state — no real operation is running."
 
-    override val welcomeEyebrow: String = "STAGE 04 · UI PREVIEW"
+    override val welcomeEyebrow: String = "LOCAL-FIRST / NO ACCOUNT"
     override val welcomeTitle: String = "Find files. Keep the network human."
     override val welcomeBody: String =
         "Ember is a local-first way to publish and discover files. Your identity lives on your device, " +
             "and no central account is required."
-    override val welcomePrimary: String = "Open the demo"
-    override val welcomeSecondary: String = "Set up a demo identity"
-    override val welcomeDemoNoticeTitle: String = "Everything here is a preview"
-    override val welcomeDemoNoticeBody: String =
-        "Sample files and a simulated network. Nothing is uploaded, signed, or saved."
+    override val welcomePrimary: String = "Create your identity"
+    override val welcomeSecondary: String = "Preview the interface with sample data"
+    override val welcomeSampleNoticeTitle: String = "Sample screens stay labelled"
+    override val welcomeSampleNoticeBody: String =
+        "Your identity is real and stored on this device. Explore, search, and download screens " +
+            "still use sample data until later slices connect them to the core."
     override val welcomeValueLocalTitle: String = "Local-first"
     override val welcomeValueLocalBody: String =
         "Browse local records and saved downloads without waiting for a network."
@@ -615,10 +637,15 @@ public object EnglishNexusStrings : NexusStrings {
     override val welcomeValueCrossPlatformBody: String =
         "The same journeys on Android and Windows, with platform-native integration."
     override val welcomeFooter: String = "No account. No central feed. No telemetry enabled by default."
+    override val welcomeLockedTitle: String = "This identity is locked"
+    override val welcomeLockedBody: String =
+        "An identity exists on this device, but the local secret could not unlock it. " +
+            "Open Settings diagnostics. Do not delete data unless you have a backup."
 
-    override val identityTitle: String = "Set up a demo profile"
+    override val identityTitle: String = "Create your local identity"
     override val identityBody: String =
-        "A real identity is a keypair stored on your device. This preview does not generate or save one."
+        "Ember generates a keypair on this device. It is sealed with your operating system's " +
+            "secure storage, and there is no account or recovery service."
     override val identityNameLabel: String = "Display name"
     override val identityNamePlaceholder: String = "How peers will see you"
     override val identityBioLabel: String = "Short bio (optional)"
@@ -629,11 +656,17 @@ public object EnglishNexusStrings : NexusStrings {
             "Usernames are labels, not unique accounts. A signature proves key control, not real-world identity."
     override val identityNoRecoveryTitle: String = "There is no central recovery"
     override val identityNoRecoveryBody: String =
-        "In a later stage, losing your key will mean losing your identity unless you backed it up. " +
-            "Stage 04 does not create a key or backup."
-    override val identityDemoNote: String =
-        "Demo only — continuing opens a sample profile. Nothing is saved, signed, or published."
-    override val identityContinue: String = "Continue with demo profile"
+        "If you lose this device before making a backup, this identity cannot be recovered. " +
+            "Ember has no account or password reset."
+    override val identityLocalNote: String =
+        "Only the identity and a local profile draft with your display name are saved. " +
+            "Nothing is published or sent to a peer."
+    override val identityContinue: String = "Create identity"
+    override val identityCreating: String = "Creating identity..."
+    override val identityCreateFailed: String =
+        "The identity could not be created. Check diagnostics in Settings."
+    override val identityCreateFailedDetail: String =
+        "Nothing was saved on this device. Check Settings diagnostics, then try again."
     override val identityNameErrorEmpty: String = "Enter a display name."
     override val identityNameErrorTooShort: String = "Use at least 2 characters."
     override val identityNameErrorTooLong: String = "Use 48 characters or fewer."
@@ -998,7 +1031,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val settingsIdentity: String = "Identity"
     override val settingsBackupTitle: String = "Identity backup and restore"
     override val settingsBackupBody: String =
-        "Not available in Stage 04. Losing your key will mean losing your identity; there is no central recovery."
+        "Not available yet. Losing your key will mean losing your identity; there is no central recovery."
     override val settingsStorage: String = "Storage"
     override val settingsStorageTitle: String = "Demo library usage"
     override val settingsStorageValue: String = "1.8 GB of 10 GB (sample)"
@@ -1023,18 +1056,33 @@ public object EnglishNexusStrings : NexusStrings {
     override val settingsDiagnosticsBody: String =
         "Diagnostics export arrives in a later stage. A redacted bundle will never include keys, " +
             "passphrases, or local paths."
+    override val settingsCoreStatus: String = "Core"
+    override val settingsCoreProtocol: String = "Protocol"
+    override val settingsCoreDetail: String = "Detail"
+    override val settingsIdentityStatus: String = "Identity"
+    override val settingsIdentityId: String = "Identity ID"
+    override val identityStatusAbsent: String = "Not created"
+    override val identityStatusLocked: String = "Locked"
+    override val identityStatusReady: String = "Ready"
+    override val identityStatusUnavailable: String = "Unavailable"
+    override val coreStatusReady: String = "Ready"
+    override val coreStatusStarting: String = "Starting"
+    override val coreStatusDegraded: String = "Degraded"
+    override val coreStatusStopped: String = "Stopped"
+    override val coreStatusUnavailable: String = "Unavailable"
     override val settingsPrivacyTitle: String = "Privacy"
     override val settingsPrivacyBody: String =
         "No telemetry is enabled by default. Demo settings and sample data stay on this device."
     override val settingsAbout: String = "About"
     override val settingsAboutVersion: String = "Ember 0.1.0"
-    override val settingsAboutBuild: String = "Stage 04 UI preview · no core connection"
+    override val settingsAboutBuild: String =
+        "Prototype UI - identity and core are real; other screens show sample data"
     override val settingsLicenses: String = "Open-source licenses"
     override val settingsLicensesBody: String =
         "License inventory is documented in the repository."
     override val settingsPreviewTools: String = "Preview tools"
     override val settingsPreviewToolsBody: String =
-        "Open the onboarding screens or inspect data states. No real identity or network action is performed."
+        "Open the onboarding screens or inspect data states. Identity setup is real; no network action is performed."
     override val settingsPreviewWelcome: String = "View welcome screen"
     override val settingsPreviewIdentity: String = "View identity setup"
     override val settingsPreviewStates: String =

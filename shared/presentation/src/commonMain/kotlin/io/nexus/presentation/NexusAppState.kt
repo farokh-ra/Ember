@@ -5,10 +5,11 @@ import io.nexus.presentation.navigation.AppDestination
 import io.nexus.presentation.navigation.NavigationState
 
 /**
- * Immutable application state for the Stage 04 UI prototype.
+ * Immutable application state shared by both shells.
  *
  * The state is platform-free so navigation, theme, and preview transitions can
- * be covered by JVM tests.
+ * be covered by JVM tests. The identity itself lives in the core and is
+ * surfaced separately, never stored here.
  */
 public data class NexusAppState(
     public val navigation: NavigationState,
@@ -16,7 +17,7 @@ public data class NexusAppState(
     public val previewScenario: PreviewScenario,
     public val previewNetwork: PreviewNetworkState,
     public val demoMode: Boolean,
-    public val demoDisplayName: String?,
+    public val displayName: String?,
 ) {
     /** The screen currently shown. */
     public val destination: AppDestination
@@ -45,9 +46,22 @@ public data class NexusAppState(
         copy(
             navigation = NavigationState.of(AppDestination.Explore),
             demoMode = true,
-            demoDisplayName =
+            displayName =
                 displayName?.trim()?.takeIf { it.isNotEmpty() }
                     ?: DemoCatalog.profile.displayName,
+        )
+
+    /**
+     * Lands in the app after a real local identity was created.
+     *
+     * The sample catalogue is still shown by screens that have no live data
+     * source yet, so the global demo banner stays visible.
+     */
+    public fun completeIdentityOnboarding(displayName: String? = null): NexusAppState =
+        copy(
+            navigation = NavigationState.of(AppDestination.Explore),
+            demoMode = false,
+            displayName = displayName?.trim()?.takeIf { it.isNotEmpty() },
         )
 
     /** Changes the saved appearance preference. */
@@ -67,7 +81,7 @@ public data class NexusAppState(
             add(previewScenario.name)
             add(previewNetwork.name)
             add(demoMode.toString())
-            add(demoDisplayName.orEmpty())
+            add(displayName.orEmpty())
             add(navigation.backStack.size.toString())
             addAll(navigation.toRouteTokens())
         }
@@ -98,7 +112,7 @@ public data class NexusAppState(
                 previewScenario = PreviewScenario.READY,
                 previewNetwork = PreviewNetworkState.ONLINE,
                 demoMode = !firstLaunch,
-                demoDisplayName = if (firstLaunch) null else DemoCatalog.profile.displayName,
+                displayName = if (firstLaunch) null else DemoCatalog.profile.displayName,
             )
 
         /**
@@ -131,7 +145,7 @@ public data class NexusAppState(
                 previewScenario = scenario,
                 previewNetwork = network,
                 demoMode = demoMode,
-                demoDisplayName = displayName,
+                displayName = displayName,
             )
         }
     }

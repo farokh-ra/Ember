@@ -16,6 +16,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -26,6 +30,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import io.nexus.core.api.IdentityCreationResult
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.demo.DemoCatalog
@@ -68,9 +73,20 @@ public fun NexusApp(
     modifier: Modifier = Modifier,
 ) {
     val darkTheme = controller.state.themeMode.isDark(isSystemInDarkTheme())
+    val coreStatus by controller.coreStatus.collectAsState()
+    val identityStatus by controller.identityStatus.collectAsState()
+
+    LaunchedEffect(identityStatus.availability) {
+        controller.syncIdentityDestination()
+    }
 
     NexusTheme(darkTheme = darkTheme) {
-        NexusAppFrame(controller = controller, modifier = modifier)
+        CompositionLocalProvider(
+            LocalCoreStatus provides coreStatus,
+            LocalIdentityStatus provides identityStatus,
+        ) {
+            NexusAppFrame(controller = controller, modifier = modifier)
+        }
     }
 }
 
@@ -200,6 +216,7 @@ private fun NexusScreenHost(
 ) {
     val state = controller.state
     val strings = LocalNexusStrings.current
+    val scope = rememberCoroutineScope()
     val scenario: PreviewScenario = state.previewScenario
     val network: PreviewNetworkState = state.previewNetwork
     val onScenarioChange: (PreviewScenario) -> Unit = controller::setPreviewScenario
@@ -208,15 +225,24 @@ private fun NexusScreenHost(
     when (val destination = state.destination) {
         AppDestination.Welcome -> {
             WelcomeScreen(
-                onOpenDemo = { controller.startDemo() },
-                onSetupIdentity = { controller.navigateTo(AppDestination.IdentitySetup) },
+                onCreateIdentity = { controller.navigateTo(AppDestination.IdentitySetup) },
+                onPreviewDemo = { controller.startDemo() },
                 onBack = if (state.canGoBack) controller::back else null,
             )
         }
 
         AppDestination.IdentitySetup -> {
             IdentitySetupScreen(
-                onContinue = { displayName -> controller.startDemo(displayName) },
+                busy = controller.creatingIdentity,
+                failed = controller.identityCreationFailed,
+                onContinue = { displayName ->
+                    scope.launch {
+                        val result = controller.createIdentity(displayName)
+                        if (result is IdentityCreationResult.Failed) {
+                            onShowMessage(strings.identityCreateFailed)
+                        }
+                    }
+                },
                 onBack = controller::back,
             )
         }
@@ -244,7 +270,7 @@ private fun NexusScreenHost(
 
         AppDestination.Profile -> {
             ProfileScreen(
-                displayName = state.demoDisplayName,
+                displayName = state.displayName,
                 scenario = scenario,
                 network = network,
                 onScenarioChange = onScenarioChange,

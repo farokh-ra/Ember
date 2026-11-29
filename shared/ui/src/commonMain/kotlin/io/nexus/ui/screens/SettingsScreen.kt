@@ -15,7 +15,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.nexus.core.api.CoreAvailability
+import io.nexus.core.api.CoreStatus
+import io.nexus.core.api.IdentityAvailability
+import io.nexus.core.api.IdentityStatus
 import io.nexus.presentation.ThemeMode
+import io.nexus.ui.LocalCoreStatus
+import io.nexus.ui.LocalIdentityStatus
 import io.nexus.ui.components.NexusActionRow
 import io.nexus.ui.components.NexusCard
 import io.nexus.ui.components.NexusChoiceChip
@@ -26,6 +32,7 @@ import io.nexus.ui.components.NexusSectionHeader
 import io.nexus.ui.components.StatusTone
 import io.nexus.ui.icons.NexusIcons
 import io.nexus.ui.resources.LocalNexusStrings
+import io.nexus.ui.resources.NexusStrings
 import io.nexus.ui.theme.NexusBreakpoints
 import io.nexus.ui.theme.NexusSpacing
 
@@ -228,7 +235,41 @@ private fun LanguageSection() {
 @Composable
 private fun DiagnosticsSection() {
     val strings = LocalNexusStrings.current
+    val coreStatus = LocalCoreStatus.current
+    val identityStatus = LocalIdentityStatus.current
     SettingsCard(title = strings.settingsDiagnostics) {
+        NexusKeyValue(
+            label = strings.settingsCoreStatus,
+            value = coreStatusLabel(coreStatus, strings),
+        )
+        NexusKeyValue(
+            label = strings.settingsCoreProtocol,
+            value = coreStatus.protocolVersion,
+            monospace = true,
+        )
+        coreStatus.detail?.let { detail ->
+            NexusKeyValue(
+                label = strings.settingsCoreDetail,
+                value = detail,
+            )
+        }
+        NexusKeyValue(
+            label = strings.settingsIdentityStatus,
+            value = identityStatusLabel(identityStatus, strings),
+        )
+        identityStatus.identityId?.let { identityId ->
+            NexusKeyValue(
+                label = strings.settingsIdentityId,
+                value = identityId,
+                monospace = true,
+            )
+        }
+        identityStatus.reason?.let { reason ->
+            NexusKeyValue(
+                label = strings.settingsCoreDetail,
+                value = reason,
+            )
+        }
         NexusActionRow(
             title = strings.settingsDiagnosticsExport,
             subtitle = strings.settingsDiagnosticsBody,
@@ -243,6 +284,31 @@ private fun DiagnosticsSection() {
         )
     }
 }
+
+/** User-facing identity availability label. Never claims publishing or connectivity. */
+private fun identityStatusLabel(
+    status: IdentityStatus,
+    strings: NexusStrings,
+): String =
+    when (status.availability) {
+        IdentityAvailability.ABSENT -> strings.identityStatusAbsent
+        IdentityAvailability.LOCKED -> strings.identityStatusLocked
+        IdentityAvailability.READY -> strings.identityStatusReady
+        IdentityAvailability.UNAVAILABLE -> strings.identityStatusUnavailable
+    }
+
+/** User-facing core availability label. Never claims more than the shell reports. */
+private fun coreStatusLabel(
+    status: CoreStatus,
+    strings: NexusStrings,
+): String =
+    when (status.availability) {
+        CoreAvailability.READY -> strings.coreStatusReady
+        CoreAvailability.STARTING -> strings.coreStatusStarting
+        CoreAvailability.DEGRADED -> strings.coreStatusDegraded
+        CoreAvailability.STOPPED -> strings.coreStatusStopped
+        CoreAvailability.UNAVAILABLE -> strings.coreStatusUnavailable
+    }
 
 @Composable
 private fun AboutSection() {
