@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.ImportPicker
 import io.nexus.core.api.ImportResult
+import io.nexus.core.api.PublishResult
+import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.demo.DemoCatalog
@@ -87,6 +89,7 @@ public fun NexusApp(
     LaunchedEffect(coreStatus.isReady) {
         if (coreStatus.isReady) {
             controller.refreshLibrary()
+            controller.refreshPublications()
         }
     }
 
@@ -179,7 +182,7 @@ private fun NexusAppFrame(
                     NexusCompactTopBar(
                         network = state.previewNetwork,
                         canGoBack = state.canGoBack,
-                        title = compactTitle(state.destination, strings),
+                        title = compactTitle(state.destination, strings, controller.publicationDetails?.title),
                         onBack = controller::back,
                         onNetwork = { controller.navigateTo(AppDestination.NetworkStatus) },
                         onProfile = { controller.navigateTo(AppDestination.Profile) },
@@ -215,10 +218,13 @@ private fun NexusAppFrame(
 private fun compactTitle(
     destination: AppDestination,
     strings: NexusStrings,
+    localPublicationTitle: String?,
 ): String =
     when (destination) {
         is AppDestination.FileDetails -> {
-            DemoCatalog.publication(destination.recordId)?.title ?: strings.fileDetailsTitle
+            DemoCatalog.publication(destination.recordId)?.title
+                ?: localPublicationTitle
+                ?: strings.fileDetailsTitle
         }
 
         else -> {
@@ -307,20 +313,73 @@ private fun NexusScreenHost(
         }
 
         is AppDestination.FileDetails -> {
+            val isDemoRecord = DemoCatalog.publication(destination.recordId) != null
+            LaunchedEffect(destination.recordId, isDemoRecord) {
+                if (!isDemoRecord) {
+                    controller.openPublication(destination.recordId)
+                }
+            }
             FileDetailsScreen(
                 recordId = destination.recordId,
                 scenario = scenario,
                 network = network,
-                onScenarioChange = onScenarioChange,
-                onNetworkChange = onNetworkChange,
+                localPublication =
+                    if (isDemoRecord) {
+                        null
+                    } else {
+                        controller.publicationDetails?.takeIf { it.publicationId == destination.recordId }
+                    },
+                localLoading = controller.publicationDetailsLoading,
+                localError = controller.publicationDetailsError,
+                unpublishing = controller.unpublishing,
+                unpublishFailed = controller.unpublishFailed,
+                onRetry = { scope.launch { controller.openPublication(destination.recordId) } },
+                onUnpublish = { publicationId ->
+                    scope.launch {
+                        val result = controller.unpublishPublication(publicationId)
+                        onShowMessage(
+                            if (result is UnpublishResult.Unpublished) {
+                                strings.fileUnpublishDone
+                            } else {
+                                strings.publishFailed
+                            },
+                        )
+                    }
+                },
                 onOpenProfile = { controller.navigateTo(AppDestination.Profile) },
                 onShowMessage = onShowMessage,
+                onScenarioChange = onScenarioChange,
+                onNetworkChange = onNetworkChange,
                 onBack = controller::back,
             )
         }
 
         AppDestination.Publish -> {
-            PublishScreen(onBack = controller::back)
+            PublishScreen(
+                imports = controller.libraryImports,
+                publications = controller.publications,
+                selectedImport = controller.publishSelection,
+                publishing = controller.publishing,
+                publishError = controller.publishError,
+                lastPublished = controller.lastPublished,
+                publicationsLoaded = controller.publicationsLoaded,
+                publicationsError = controller.publicationsError,
+                coreReady = LocalCoreStatus.current.isReady,
+                onSelectImport = controller::selectPublishFile,
+                onPublish = { displayName, description, category, tags ->
+                    scope.launch {
+                        val result = controller.publishSelected(displayName, description, category, tags)
+                        if (result is PublishResult.Failed) {
+                            onShowMessage(strings.publishFailed)
+                        }
+                    }
+                },
+                onOpenDetails = { publicationId ->
+                    controller.navigateTo(AppDestination.FileDetails(publicationId))
+                },
+                onGoToLibrary = { controller.navigateTo(AppDestination.Library) },
+                onBack = controller::back,
+            )
         }
 
         AppDestination.Library -> {
@@ -422,5 +481,6 @@ private fun LibraryDestination(
             }
         },
         onRetry = { scope.launch { controller.refreshLibrary() } },
+        onPublish = controller::beginPublish,
     )
 }

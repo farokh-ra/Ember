@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
                                     initialState = NexusAppState.fromPersistenceTokens(tokens),
                                     coreStatus = coreHost.status,
                                     identityGateway = coreHost,
+                                    libraryGateway = coreHost,
+                                    publicationGateway = coreHost,
                                 )
                             },
                         ),
@@ -44,6 +46,8 @@ class MainActivity : ComponentActivity() {
                         themeStore = themeStore,
                         coreStatus = coreHost.status,
                         identityGateway = coreHost,
+                        libraryGateway = coreHost,
+                        publicationGateway = coreHost,
                     )
                 }
 

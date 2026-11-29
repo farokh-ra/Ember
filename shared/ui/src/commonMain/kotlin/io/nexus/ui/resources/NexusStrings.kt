@@ -342,6 +342,53 @@ public interface NexusStrings {
     public val publishButton: String
     public val publishButtonNote: String
 
+    // Real publication.
+    public val publishLocalOnlyTitle: String
+    public val publishLocalOnlyBody: String
+    public val publishSelectFileTitle: String
+    public val publishSelectFileBody: String
+    public val publishNoFilesTitle: String
+    public val publishNoFilesBody: String
+    public val publishGoToLibrary: String
+    public val publishSelectedFileTitle: String
+    public val publishChangeFile: String
+    public val publishPublishing: String
+    public val publishFailed: String
+    public val publishSucceededTitle: String
+    public val publishSucceededBody: String
+    public val publishViewDetails: String
+    public val publishPublishedFilesTitle: String
+    public val publishPublishedFilesEmpty: String
+    public val publishAnnouncedNo: String
+    public val publishAnnouncedYes: String
+    public val publishAfterAnnounced: String
+    public val publishServingLocal: String
+    public val publishNotServing: String
+    public val publishSignatureVerified: String
+    public val publishFileCount: (Int) -> String
+    public val publishTagsHint: String
+    public val publishDetailsTitle: String
+    public val publishPublicationId: String
+    public val publishDetailsUnpublished: String
+    public val publishDetailsRetained: String
+    public val publishDetailsUnavailableBody: String
+    public val publishDetailsFile: String
+    public val publishDetailsTombstone: String
+    public val publishDetailsPreviewKind: String
+    public val publishDetailsPreviewReason: String
+    public val publishDetailsNoSourcesTitle: String
+    public val publishDetailsNoSourcesBody: String
+    public val publishCategoryDocuments: String
+    public val publishCategoryImages: String
+    public val publishCategoryAudio: String
+    public val publishCategoryVideo: String
+    public val publishCategorySoftware: String
+    public val publishCategoryData: String
+    public val publishCategoryArchives: String
+    public val publishCategoryOther: String
+    public val availabilityLocal: String
+    public val availabilityLocalDefinition: String
+
     // Local library.
     public val libraryTitle: String
     public val librarySubtitle: String
@@ -361,6 +408,7 @@ public interface NexusStrings {
     public val libraryUnavailableTitle: String
     public val libraryUnavailableBody: String
     public val libraryNotPublished: String
+    public val libraryPublish: String
     public val libraryVerified: String
     public val libraryUnverified: String
     public val libraryFileCount: (Int) -> String
@@ -910,7 +958,8 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val publishTitle: String = "Publish a file"
     override val publishSubtitle: String =
-        "Publishing creates a signed record and makes the file discoverable. It is an explicit action."
+        "Publishing signs a record on this device. Networking is disabled in this build, " +
+            "so nothing is discoverable by peers yet."
     override val publishUnavailableTitle: String = "Publishing is a demo in this preview"
     override val publishUnavailableBody: String =
         "The Rust core supports signed publications, but this form is sample data. " +
@@ -965,9 +1014,70 @@ public object EnglishNexusStrings : NexusStrings {
         "Unpublish at any time to stop serving and publish a signed unpublish statement."
     override val publishVerificationNote: String =
         "The signed record can be discovered before anyone downloads it. Serving depends on this device staying online."
-    override val publishButton: String = "Publish (demo only)"
+    override val publishButton: String = "Publish locally"
     override val publishButtonNote: String =
-        "The Rust core handles real imports, signing, and serving. This preview does not publish anything."
+        "The record is signed and stored on this device. With networking disabled " +
+            "it is not announced or served to peers."
+
+    override val publishLocalOnlyTitle: String = "Local publication only"
+    override val publishLocalOnlyBody: String =
+        "The core signs the record and keeps the file on this device. Networking is disabled in this build, " +
+            "so the publication is not announced and no peer can fetch it yet."
+    override val publishSelectFileTitle: String = "Choose an imported file"
+    override val publishSelectFileBody: String =
+        "Only files already imported into the managed store can be published. Import a file in the Library first."
+    override val publishNoFilesTitle: String = "No imported files to publish"
+    override val publishNoFilesBody: String =
+        "Import a file first. Publishing never reads an arbitrary path or content URI."
+    override val publishGoToLibrary: String = "Go to Library"
+    override val publishSelectedFileTitle: String = "Selected file"
+    override val publishChangeFile: String = "Change file"
+    override val publishPublishing: String = "Signing the record…"
+    override val publishFailed: String =
+        "The publication was not created. The file stays in your library and nothing was announced."
+    override val publishSucceededTitle: String = "Published locally"
+    override val publishSucceededBody: String =
+        "The signed record is stored on this device. Because networking is disabled, it was not announced " +
+            "and no peer can fetch it yet."
+    override val publishViewDetails: String = "View details"
+    override val publishPublishedFilesTitle: String = "Published files"
+    override val publishPublishedFilesEmpty: String =
+        "Nothing has been published from this device yet."
+    override val publishAnnouncedNo: String = "Not announced"
+    override val publishAnnouncedYes: String = "Announced to the network"
+    override val publishAfterAnnounced: String = "Announcement"
+    override val publishServingLocal: String = "Serving on this device"
+    override val publishNotServing: String = "Not serving"
+    override val publishSignatureVerified: String = "Signature verified"
+    override val publishFileCount: (Int) -> String = { count ->
+        if (count == 1) "1 published file" else "$count published files"
+    }
+    override val publishTagsHint: String = "Comma-separated, up to 10 tags of 32 bytes each."
+    override val publishDetailsTitle: String = "Publication details"
+    override val publishPublicationId: String = "Publication ID"
+    override val publishDetailsUnpublished: String =
+        "This publication is unpublished. The local bytes are retained and this device no longer serves it."
+    override val publishDetailsRetained: String = "Local bytes retained"
+    override val publishDetailsUnavailableBody: String =
+        "The signed record is not cached on this device. Nothing was fetched, because networking is disabled."
+    override val publishDetailsFile: String = "File"
+    override val publishDetailsTombstone: String = "Tombstone"
+    override val publishDetailsPreviewKind: String = "Preview kind"
+    override val publishDetailsPreviewReason: String = "Preview rule"
+    override val publishDetailsNoSourcesTitle: String = "No remote sources"
+    override val publishDetailsNoSourcesBody: String =
+        "Only this device holds the record. Networking is disabled, so no peer source is known or contacted."
+    override val publishCategoryDocuments: String = "Documents"
+    override val publishCategoryImages: String = "Images"
+    override val publishCategoryAudio: String = "Audio"
+    override val publishCategoryVideo: String = "Video"
+    override val publishCategorySoftware: String = "Software"
+    override val publishCategoryData: String = "Data"
+    override val publishCategoryArchives: String = "Archives"
+    override val publishCategoryOther: String = "Other"
+    override val availabilityLocal: String = "Local only"
+    override val availabilityLocalDefinition: String =
+        "The verified bytes and signed record are on this device. No peer has been contacted."
 
     override val libraryTitle: String = "Library"
     override val librarySubtitle: String =
@@ -996,6 +1106,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val libraryUnavailableBody: String =
         "The library needs the local core. Restart Ember to try again; no file was changed."
     override val libraryNotPublished: String = "Not published"
+    override val libraryPublish: String = "Publish"
     override val libraryVerified: String = "Bytes verified"
     override val libraryUnverified: String = "Not verified yet"
     override val libraryFileCount: (Int) -> String = { count ->

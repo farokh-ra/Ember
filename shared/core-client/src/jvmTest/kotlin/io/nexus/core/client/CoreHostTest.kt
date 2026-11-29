@@ -7,6 +7,12 @@ import io.nexus.core.api.ImportProgress
 import io.nexus.core.api.ImportReader
 import io.nexus.core.api.ImportResult
 import io.nexus.core.api.ImportSource
+import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.PublicationAvailability
+import io.nexus.core.api.PublicationCategory
+import io.nexus.core.api.PublishRequest
+import io.nexus.core.api.PublishResult
+import io.nexus.core.api.UnpublishResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +25,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CoreHostTest {
@@ -250,6 +257,203 @@ class CoreHostTest {
         }
 
     @Test
+    fun aLocalPublicationPageDecodesSummaries() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    publicationEntries = listOf(publicationSummary()),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val page = host.listLocal()
+
+                assertEquals(1, page.publications.size)
+                assertEquals(1, page.total)
+                assertNull(page.nextCursor)
+                val publication = page.publications[0]
+                assertEquals(PUBLICATION_ID, publication.publicationId)
+                assertEquals(LIBRARY_CONTENT_ID, publication.contentId)
+                assertEquals("Garden notes", publication.title)
+                assertEquals("garden.txt", publication.filename)
+                assertEquals(PublicationCategory.DOCUMENTS, publication.category)
+                assertEquals(listOf("garden"), publication.tags)
+                assertEquals(2_048L, publication.sizeBytes)
+                assertEquals(PublicationAvailability.LOCAL, publication.availability)
+                assertTrue(publication.serving)
+                assertFalse(publication.announced)
+                assertTrue(publication.signatureVerified)
+                assertEquals("text", publication.preview.kind)
+                assertTrue(publication.preview.supported)
+                assertFalse(publication.preview.autoExecute)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun aStoredPublicationDecodesItsDescription() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    publicationDetail =
+                        CborValue.textMap(
+                            "publication_id" to CborValue.Text(PUBLICATION_ID),
+                            "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                            "identity_id" to CborValue.Text(IDENTITY_ID),
+                            "title" to CborValue.Text("Garden notes"),
+                            "filename" to CborValue.Text("garden.txt"),
+                            "description" to CborValue.Text("Notes for the garden plan."),
+                            "category" to CborValue.Text("documents"),
+                            "size_bytes" to CborValue.Unsigned(2_048u),
+                            "tags" to CborValue.Array(listOf(CborValue.Text("garden"))),
+                            "revision" to CborValue.Unsigned(1u),
+                            "published_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                            "serving" to CborValue.Bool(true),
+                            "announced" to CborValue.Bool(false),
+                            "tombstoned" to CborValue.Bool(false),
+                            "local" to CborValue.Bool(true),
+                            "availability" to CborValue.Text("local"),
+                            "signature_verified" to CborValue.Bool(true),
+                            "preview" to publicationPreview(),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val publication = assertIs<LocalPublication>(host.publication(PUBLICATION_ID))
+
+                assertEquals("Notes for the garden plan.", publication.description)
+                assertTrue(publication.signatureVerified)
+                assertFalse(publication.tombstoned)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun anUnknownPublicationIsNull() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                assertNull(host.publication(PUBLICATION_ID))
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun publishingWaitsForTheTerminalEventAndReportsNoAnnouncement() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events =
+                        listOf(
+                            coreStateEvent("ready"),
+                            publishedEvent(PUBLISH_OP_ID, announced = false),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val result =
+                    host.publish(
+                        PublishRequest(
+                            contentId = LIBRARY_CONTENT_ID,
+                            displayName = "garden.txt",
+                            description = "Notes",
+                            category = PublicationCategory.DOCUMENTS,
+                            tags = listOf("garden"),
+                        ),
+                    )
+
+                val published = assertIs<PublishResult.Published>(result)
+                assertEquals(PUBLICATION_ID, published.publicationId)
+                assertEquals(LIBRARY_CONTENT_ID, published.contentId)
+                assertEquals(1L, published.revision)
+                assertFalse(published.announced)
+                assertTrue(published.serving)
+                assertEquals(PublicationAvailability.LOCAL, published.availability)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun unpublishingReportsTheTombstoneAndRetainedBytes() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events =
+                        listOf(
+                            coreStateEvent("ready"),
+                            unpublishedEvent(UNPUBLISH_OP_ID),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val result = host.unpublish(PUBLICATION_ID)
+
+                val unpublished = assertIs<UnpublishResult.Unpublished>(result)
+                assertEquals(PUBLICATION_ID, unpublished.publicationId)
+                assertEquals("$PUBLICATION_ID:1", unpublished.tombstoneId)
+                assertFalse(unpublished.announced)
+                assertFalse(unpublished.serving)
+                assertTrue(unpublished.localBytesRetained)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun publicationRequestsWithoutACoreFailCleanly() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                val result = host.publish(PublishRequest(contentId = LIBRARY_CONTENT_ID, displayName = "garden.txt"))
+
+                assertEquals(PublishResult.Failed("core_unavailable"), result)
+                assertEquals(UnpublishResult.Failed("core_unavailable"), host.unpublish(PUBLICATION_ID))
+                assertNull(host.publication(PUBLICATION_ID))
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
     fun importingAFileStreamsBytesAndReturnsTheSummary() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -359,6 +563,8 @@ class CoreHostTest {
         override val abiVersion: Int = NativeCoreClient.ABI_VERSION,
         private val failCreate: Boolean = false,
         private val libraryEntries: List<CborValue> = emptyList(),
+        private val publicationEntries: List<CborValue> = emptyList(),
+        private val publicationDetail: CborValue? = null,
     ) : NativeBridge {
         override val version: String = "0.1.0-test"
 
@@ -431,41 +637,90 @@ class CoreHostTest {
         }
 
         private fun resultFor(methodId: Int): CborValue =
-            when (methodId) {
-                CoreHost.IDENTITY_STATUS_METHOD_ID -> {
-                    if (created) {
+            publicationResultFor(methodId)
+                ?: when (methodId) {
+                    CoreHost.IDENTITY_STATUS_METHOD_ID -> {
+                        if (created) {
+                            CborValue.textMap(
+                                "state" to CborValue.Text("ready"),
+                                "identity_id" to CborValue.Text(IDENTITY_ID),
+                                "key_format_version" to CborValue.Unsigned(1u),
+                            )
+                        } else {
+                            CborValue.textMap("state" to CborValue.Text("absent"))
+                        }
+                    }
+
+                    CoreHost.IDENTITY_CREATE_METHOD_ID -> {
+                        created = true
                         CborValue.textMap(
                             "state" to CborValue.Text("ready"),
                             "identity_id" to CborValue.Text(IDENTITY_ID),
+                            "created_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
                             "key_format_version" to CborValue.Unsigned(1u),
+                            "backup_warning" to CborValue.Bool(true),
+                            "profile_saved" to CborValue.Bool(true),
                         )
-                    } else {
-                        CborValue.textMap("state" to CborValue.Text("absent"))
+                    }
+
+                    CoreHost.LIBRARY_LIST_METHOD_ID -> {
+                        CborValue.textMap(
+                            "imports" to CborValue.Array(libraryEntries),
+                            "next_cursor" to CborValue.Null,
+                            "total" to CborValue.Unsigned(libraryEntries.size.toULong()),
+                        )
+                    }
+
+                    else -> {
+                        CborValue.textMap("protocol_version" to CborValue.Text("1.0"))
                     }
                 }
 
-                CoreHost.IDENTITY_CREATE_METHOD_ID -> {
-                    created = true
+        private fun publicationResultFor(methodId: Int): CborValue? =
+            when (methodId) {
+                CoreHost.PUBLICATION_LIST_METHOD_ID -> {
                     CborValue.textMap(
-                        "state" to CborValue.Text("ready"),
                         "identity_id" to CborValue.Text(IDENTITY_ID),
-                        "created_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
-                        "key_format_version" to CborValue.Unsigned(1u),
-                        "backup_warning" to CborValue.Bool(true),
-                        "profile_saved" to CborValue.Bool(true),
+                        "publications" to CborValue.Array(publicationEntries),
+                        "next_cursor" to CborValue.Null,
+                        "total" to CborValue.Unsigned(publicationEntries.size.toULong()),
                     )
                 }
 
-                CoreHost.LIBRARY_LIST_METHOD_ID -> {
+                CoreHost.PUBLICATION_GET_METHOD_ID -> {
+                    val detail = publicationDetail ?: publicationEntries.firstOrNull()
+                    if (detail == null) {
+                        CborValue.textMap("found" to CborValue.Bool(false))
+                    } else {
+                        CborValue.textMap(
+                            "found" to CborValue.Bool(true),
+                            "publication" to detail,
+                            "serving" to CborValue.Bool(true),
+                            "availability" to CborValue.Text("local"),
+                        )
+                    }
+                }
+
+                CoreHost.PUBLICATION_CREATE_METHOD_ID -> {
                     CborValue.textMap(
-                        "imports" to CborValue.Array(libraryEntries),
-                        "next_cursor" to CborValue.Null,
-                        "total" to CborValue.Unsigned(libraryEntries.size.toULong()),
+                        "op_id" to CborValue.Unsigned(PUBLISH_OP_ID.toULong()),
+                        "accepted" to CborValue.Bool(true),
+                        "publication_id" to CborValue.Text(PUBLICATION_ID),
+                        "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                        "revision" to CborValue.Unsigned(1u),
+                    )
+                }
+
+                CoreHost.PUBLICATION_UNPUBLISH_METHOD_ID -> {
+                    CborValue.textMap(
+                        "op_id" to CborValue.Unsigned(UNPUBLISH_OP_ID.toULong()),
+                        "accepted" to CborValue.Bool(true),
+                        "tombstone_id" to CborValue.Text("$PUBLICATION_ID:1"),
                     )
                 }
 
                 else -> {
-                    CborValue.textMap("protocol_version" to CborValue.Text("1.0"))
+                    null
                 }
             }
 
@@ -551,6 +806,10 @@ class CoreHostTest {
     private companion object {
         private const val LIBRARY_CONTENT_ID: String =
             "21eb3e82000000000000000000000000000000000000000000000000000088ac7"
+        private const val PUBLICATION_ID: String = "nx1pubtestpublication"
+        private const val IDENTITY_ID: String = "nx1testidentity"
+        private const val PUBLISH_OP_ID: Long = 77L
+        private const val UNPUBLISH_OP_ID: Long = 78L
 
         private fun coreStateEvent(state: String): ByteArray =
             encodeCbor(
@@ -559,6 +818,75 @@ class CoreHostTest {
                     "ts" to CborValue.Unsigned(0u),
                     "type" to CborValue.Text("core.state"),
                     "data" to CborValue.textMap("state" to CborValue.Text(state)),
+                ),
+                CborLimits.Default,
+            )
+
+        private fun publicationPreview(): CborValue =
+            CborValue.textMap(
+                "kind" to CborValue.Text("text"),
+                "supported" to CborValue.Bool(true),
+                "auto_execute" to CborValue.Bool(false),
+                "reason" to CborValue.Text("plain_text"),
+            )
+
+        private fun publicationSummary(): CborValue =
+            CborValue.textMap(
+                "publication_id" to CborValue.Text(PUBLICATION_ID),
+                "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                "title" to CborValue.Text("Garden notes"),
+                "filename" to CborValue.Text("garden.txt"),
+                "category" to CborValue.Text("documents"),
+                "size_bytes" to CborValue.Unsigned(2_048u),
+                "tags" to CborValue.Array(listOf(CborValue.Text("garden"))),
+                "revision" to CborValue.Unsigned(1u),
+                "published_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "serving" to CborValue.Bool(true),
+                "announced" to CborValue.Bool(false),
+                "tombstoned" to CborValue.Bool(false),
+                "availability" to CborValue.Text("local"),
+                "signature_verified" to CborValue.Bool(true),
+                "preview" to publicationPreview(),
+            )
+
+        private fun publishedEvent(
+            opId: Long,
+            announced: Boolean,
+        ): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(2u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("publication.published"),
+                    "op_id" to CborValue.Unsigned(opId.toULong()),
+                    "data" to
+                        CborValue.textMap(
+                            "publication_id" to CborValue.Text(PUBLICATION_ID),
+                            "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                            "revision" to CborValue.Unsigned(1u),
+                            "announced" to CborValue.Bool(announced),
+                            "serving" to CborValue.Bool(true),
+                            "availability" to CborValue.Text("local"),
+                        ),
+                ),
+                CborLimits.Default,
+            )
+
+        private fun unpublishedEvent(opId: Long): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(3u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("publication.unpublished"),
+                    "op_id" to CborValue.Unsigned(opId.toULong()),
+                    "data" to
+                        CborValue.textMap(
+                            "publication_id" to CborValue.Text(PUBLICATION_ID),
+                            "tombstone_id" to CborValue.Text("$PUBLICATION_ID:1"),
+                            "tombstone_announced" to CborValue.Bool(false),
+                            "serving" to CborValue.Bool(false),
+                            "local_bytes_retained" to CborValue.Bool(true),
+                        ),
                 ),
                 CborLimits.Default,
             )

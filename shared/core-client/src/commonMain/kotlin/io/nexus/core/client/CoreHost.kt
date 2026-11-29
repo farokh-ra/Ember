@@ -11,6 +11,15 @@ import io.nexus.core.api.ImportSource
 import io.nexus.core.api.LibraryGateway
 import io.nexus.core.api.LibraryPage
 import io.nexus.core.api.LocalImport
+import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.PublicationAvailability
+import io.nexus.core.api.PublicationCategory
+import io.nexus.core.api.PublicationGateway
+import io.nexus.core.api.PublicationPage
+import io.nexus.core.api.PublicationPreview
+import io.nexus.core.api.PublishRequest
+import io.nexus.core.api.PublishResult
+import io.nexus.core.api.UnpublishResult
 import io.nexus.model.NexusEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +28,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Owns the native core for one application process.
@@ -41,6 +52,7 @@ public class CoreHost(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : IdentityGateway,
     LibraryGateway,
+    PublicationGateway,
     AutoCloseable {
     private val mutableStatus = MutableStateFlow(CoreStatus.unavailable())
     private val mutableIdentityStatus = MutableStateFlow(IdentityStatus.unavailable())
@@ -289,6 +301,184 @@ public class CoreHost(
         check(written == source.sizeBytes) { "file changed while it was being imported" }
     }
 
+    /**
+     * Reads one page of locally owned publications.
+     *
+     * The list is local metadata only. It does not imply that any peer can see
+     * or fetch the publication.
+     */
+    override suspend fun listLocal(
+        cursor: String?,
+        limit: Int,
+    ): PublicationPage {
+        require(limit in 1..MAX_PUBLICATION_LIMIT) { "limit must be between 1 and $MAX_PUBLICATION_LIMIT" }
+        val params =
+            if (cursor == null) {
+                CborValue.textMap("limit" to CborValue.unsigned(limit.toLong()))
+            } else {
+                CborValue.textMap(
+                    "cursor" to CborValue.Text(cursor),
+                    "limit" to CborValue.unsigned(limit.toLong()),
+                )
+            }
+        return decodePublicationPage(invoke(PUBLICATION_LIST_METHOD_ID, params))
+    }
+
+    /** Reads one stored publication, or null when the core does not know it. */
+    override suspend fun publication(publicationId: String): LocalPublication? {
+        if (!isStarted) {
+            return null
+        }
+        val params = CborValue.textMap("publication_id" to CborValue.Text(publicationId))
+        return try {
+            val value = invoke(PUBLICATION_GET_METHOD_ID, params)
+            val found = (value.mapGet("found") as? CborValue.Bool)?.value ?: false
+            if (found) decodePublication(value.mapGet("publication")) else null
+        } catch (error: NexusException.Domain) {
+            if (error.code == NOT_FOUND) null else throw error
+        }
+    }
+
+    /**
+     * Signs and stores a publication for an already imported content ID.
+     *
+     * The core stores the record and starts serving locally before it tries the
+     * network. The terminal event is awaited only to report whether the record
+     * was announced; with networking disabled it reports `announced = false`.
+     */
+    @Suppress("TooGenericExceptionCaught", "ReturnCount")
+    override suspend fun publish(request: PublishRequest): PublishResult {
+        val current = client ?: return PublishResult.Failed(CORE_UNAVAILABLE)
+        val tags =
+            CborValue.Array(request.tags.map { tag -> CborValue.Text(tag) })
+        val params =
+            CborValue.textMap(
+                "content_id" to CborValue.Text(request.contentId),
+                "display_filename" to CborValue.Text(request.displayName),
+                "description" to CborValue.Text(request.description),
+                "category" to CborValue.Text(request.category.wire),
+                "tags" to tags,
+            )
+        return try {
+            val created = invoke(PUBLICATION_CREATE_METHOD_ID, params)
+            val publicationId = created.text("publication_id") ?: return PublishResult.Failed("malformed_response")
+            val contentId = created.text("content_id") ?: request.contentId
+            val revision = created.unsigned("revision") ?: 1L
+            val opId = created.unsigned("op_id")
+            val event =
+                opId?.let { id ->
+                    withTimeoutOrNull(PUBLICATION_EVENT_TIMEOUT_MS) {
+                        current.nativeEvents.first { it.opId == id && it.type == PUBLISHED_EVENT }
+                    }
+                }
+            PublishResult.Published(
+                publicationId = publicationId,
+                contentId = contentId,
+                revision = revision,
+                announced = event?.data?.boolean("announced") ?: false,
+                serving = event?.data?.boolean("serving") ?: true,
+                availability = PublicationAvailability.fromWire(event?.data?.text("availability") ?: "local"),
+                detail = event?.data?.errorCode(),
+            )
+        } catch (error: NexusException) {
+            PublishResult.Failed(describe(error))
+        }
+    }
+
+    /**
+     * Signs a tombstone and stops local serving.
+     *
+     * Local bytes are retained. The terminal event is awaited only to report
+     * whether the withdrawal was announced; with networking disabled it is not.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    override suspend fun unpublish(publicationId: String): UnpublishResult {
+        val current = client ?: return UnpublishResult.Failed(CORE_UNAVAILABLE)
+        val params =
+            CborValue.textMap(
+                "publication_id" to CborValue.Text(publicationId),
+                "confirmation" to CborValue.Bool(true),
+            )
+        return try {
+            val accepted = invoke(PUBLICATION_UNPUBLISH_METHOD_ID, params)
+            val tombstoneId = accepted.text("tombstone_id") ?: "$publicationId:1"
+            val opId = accepted.unsigned("op_id")
+            val event =
+                opId?.let { id ->
+                    withTimeoutOrNull(PUBLICATION_EVENT_TIMEOUT_MS) {
+                        current.nativeEvents.first { it.opId == id && it.type == UNPUBLISHED_EVENT }
+                    }
+                }
+            UnpublishResult.Unpublished(
+                publicationId = publicationId,
+                tombstoneId = event?.data?.text("tombstone_id") ?: tombstoneId,
+                announced = event?.data?.boolean("tombstone_announced") ?: false,
+                serving = event?.data?.boolean("serving") ?: false,
+                localBytesRetained = event?.data?.boolean("local_bytes_retained") ?: true,
+                detail = event?.data?.errorCode(),
+            )
+        } catch (error: NexusException) {
+            UnpublishResult.Failed(describe(error))
+        }
+    }
+
+    private fun decodePublicationPage(value: CborValue): PublicationPage {
+        val entries = (value.mapGet("publications") as? CborValue.Array)?.values.orEmpty()
+        val publications =
+            entries.map { entry ->
+                decodePublication(entry) ?: throw NexusException.Decode("publication entry is malformed")
+            }
+        val cursor = value.text("next_cursor")
+        val total = value.unsigned("total")?.toInt() ?: publications.size
+        return PublicationPage(publications = publications, nextCursor = cursor, total = total)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun decodePublication(value: CborValue?): LocalPublication? {
+        if (value == null || value is CborValue.Null) {
+            return null
+        }
+        val publicationId = value.text("publication_id") ?: return null
+        val contentId = value.text("content_id") ?: return null
+        val title = value.text("title") ?: return null
+        val filename = value.text("filename") ?: title
+        val sizeBytes = value.unsigned("size_bytes") ?: return null
+        val preview =
+            (value.mapGet("preview") as? CborValue.Map)?.let(::decodePreview)
+                ?: PublicationPreview(
+                    kind = "none",
+                    supported = false,
+                    autoExecute = false,
+                    reason = "unsupported_format",
+                )
+        return LocalPublication(
+            publicationId = publicationId,
+            contentId = contentId,
+            title = title,
+            filename = filename,
+            description = value.text("description"),
+            category = PublicationCategory.fromWire(value.text("category")),
+            sizeBytes = sizeBytes,
+            tags = (value.mapGet("tags") as? CborValue.Array)?.values.orEmpty().mapNotNull { it.asText() },
+            revision = value.unsigned("revision") ?: 1L,
+            publishedAtEpochMillis = value.unsigned("published_at_ms") ?: 0L,
+            serving = value.boolean("serving") ?: false,
+            announced = value.boolean("announced") ?: false,
+            tombstoned = value.boolean("tombstoned") ?: false,
+            availability = PublicationAvailability.fromWire(value.text("availability")),
+            signatureVerified = value.boolean("signature_verified") ?: false,
+            preview = preview,
+        )
+    }
+
+    private fun decodePreview(value: CborValue): PublicationPreview =
+        PublicationPreview(
+            kind = value.text("kind") ?: "none",
+            supported = value.boolean("supported") ?: false,
+            autoExecute = value.boolean("auto_execute") ?: false,
+            reason = value.text("reason") ?: "unsupported_format",
+        )
+
     private suspend fun refreshIdentityStatusQuietly() {
         try {
             refresh()
@@ -419,6 +609,17 @@ public class CoreHost(
             else -> error.message?.takeIf { it.isNotBlank() } ?: "core unavailable"
         }
 
+    private fun CborValue.text(key: String): String? = (mapGet(key) as? CborValue.Text)?.value
+
+    private fun CborValue.unsigned(key: String): Long? =
+        (mapGet(key) as? CborValue.Unsigned)?.value?.takeIf { it <= Long.MAX_VALUE.toULong() }?.toLong()
+
+    private fun CborValue.boolean(key: String): Boolean? = (mapGet(key) as? CborValue.Bool)?.value
+
+    private fun CborValue.asText(): String? = (this as? CborValue.Text)?.value
+
+    private fun CborValue.errorCode(): String? = (mapGet("error") as? CborValue.Map)?.let { it.text("code") }
+
     public companion object {
         /** `identity.create` method ID. */
         public const val IDENTITY_CREATE_METHOD_ID: Int = 0x0201
@@ -432,9 +633,28 @@ public class CoreHost(
         /** Largest page the core accepts for `store.list_imports`. */
         public const val MAX_LIBRARY_LIMIT: Int = 100
 
+        /** `publication.create` method ID. */
+        public const val PUBLICATION_CREATE_METHOD_ID: Int = 0x0501
+
+        /** `publication.unpublish` method ID. */
+        public const val PUBLICATION_UNPUBLISH_METHOD_ID: Int = 0x0502
+
+        /** `publication.get` method ID. */
+        public const val PUBLICATION_GET_METHOD_ID: Int = 0x0503
+
+        /** `publication.list_local` method ID. */
+        public const val PUBLICATION_LIST_METHOD_ID: Int = 0x0504
+
+        /** Largest page the core accepts for `publication.list_local`. */
+        public const val MAX_PUBLICATION_LIMIT: Int = 100
+
         /** Largest file the streaming import API accepts (4 GiB). */
         public const val MAX_IMPORT_BYTES: Long = 4L * 1024L * 1024L * 1024L
 
+        private const val PUBLICATION_EVENT_TIMEOUT_MS: Long = 10_000L
+        private const val PUBLISHED_EVENT: String = "publication.published"
+        private const val UNPUBLISHED_EVENT: String = "publication.unpublished"
+        private const val NOT_FOUND: String = "not_found"
         private const val CORE_UNAVAILABLE: String = "core_unavailable"
         private const val IDENTITY_READY_EVENT: String = "identity.ready"
         private const val IDENTITY_LOCKED_EVENT: String = "identity.locked"
