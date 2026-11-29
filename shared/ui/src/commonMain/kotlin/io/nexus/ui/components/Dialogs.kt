@@ -13,10 +13,11 @@ import io.nexus.ui.resources.LocalNexusStrings
 import io.nexus.ui.theme.NexusSpacing
 
 /**
- * Confirmation dialog for demo actions that would normally be destructive.
+ * Confirmation dialog for actions that would normally be destructive.
  *
- * A persistent demo badge and note make clear that confirming does not change
- * local storage, remote copies, or any network record.
+ * Demo callers keep the default [demo] badge so confirming never looks like a
+ * real change. Real actions pass `demo = false` and the dialog shows only the
+ * caller's own copy.
  */
 @Composable
 public fun NexusConfirmDialog(
@@ -27,6 +28,7 @@ public fun NexusConfirmDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     danger: Boolean = true,
+    demo: Boolean = true,
 ) {
     val strings = LocalNexusStrings.current
     AlertDialog(
@@ -44,12 +46,14 @@ public fun NexusConfirmDialog(
                     text = body,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                NexusDemoBadge()
-                Text(
-                    text = strings.stateDemoNote,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (demo) {
+                    NexusDemoBadge()
+                    Text(
+                        text = strings.stateDemoNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = {

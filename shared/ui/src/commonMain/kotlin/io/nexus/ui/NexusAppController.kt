@@ -14,6 +14,12 @@ import io.nexus.core.api.ImportResult
 import io.nexus.core.api.ImportSource
 import io.nexus.core.api.LibraryGateway
 import io.nexus.core.api.LocalImport
+import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.PublicationCategory
+import io.nexus.core.api.PublicationGateway
+import io.nexus.core.api.PublishRequest
+import io.nexus.core.api.PublishResult
+import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.NexusAppState
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
@@ -34,12 +40,14 @@ import kotlinx.coroutines.flow.StateFlow
  * lifecycle. Screens that still render demo content read it only to report the
  * real core state; they never infer availability from demo data.
  */
+@Suppress("TooManyFunctions")
 public class NexusAppController(
     private val themeStore: ThemeStore,
     initialState: NexusAppState? = null,
     public val coreStatus: StateFlow<CoreStatus> = MutableStateFlow(CoreStatus.unavailable()),
     private val identityGateway: IdentityGateway? = null,
     private val libraryGateway: LibraryGateway? = null,
+    private val publicationGateway: PublicationGateway? = null,
 ) {
     public var state: NexusAppState by mutableStateOf(
         initialState ?: NexusAppState.initial(themeMode = themeStore.load()),
@@ -90,6 +98,62 @@ public class NexusAppController(
 
     /** True when the last import failed; cleared on the next attempt. */
     public var importFailed: Boolean by mutableStateOf(false)
+        private set
+
+    /** Locally owned signed publications, newest listing first from the core. */
+    public var publications: List<LocalPublication> by mutableStateOf(emptyList())
+        private set
+
+    /** Total number of local publications the core reported. */
+    public var publicationsTotal: Int by mutableStateOf(0)
+        private set
+
+    /** True while the publication listing is being read. */
+    public var publicationsLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** True once a publication listing attempt finished. */
+    public var publicationsLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last publication listing failed. */
+    public var publicationsError: String? by mutableStateOf(null)
+        private set
+
+    /** Imported file chosen on the publish screen, or null. */
+    public var publishSelection: LocalImport? by mutableStateOf(null)
+        private set
+
+    /** True while a publication request is in flight. */
+    public var publishing: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last publication failed, or null. */
+    public var publishError: String? by mutableStateOf(null)
+        private set
+
+    /** The most recent successful publication, shown as a result card. */
+    public var lastPublished: PublishResult.Published? by mutableStateOf(null)
+        private set
+
+    /** Publication currently shown on the details screen, or null. */
+    public var publicationDetails: LocalPublication? by mutableStateOf(null)
+        private set
+
+    /** True while one publication record is being read. */
+    public var publicationDetailsLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short reason the requested publication could not be read, or null. */
+    public var publicationDetailsError: String? by mutableStateOf(null)
+        private set
+
+    /** True while a withdrawal request is in flight. */
+    public var unpublishing: Boolean by mutableStateOf(false)
+        private set
+
+    /** True when the last withdrawal failed; cleared on the next attempt. */
+    public var unpublishFailed: Boolean by mutableStateOf(false)
         private set
 
     /** Pushes a screen onto the current journey. */
@@ -224,6 +288,186 @@ public class NexusAppController(
     }
 
     /**
+     * Chooses an imported file for the publish form.
+     *
+     * Selecting a file does not publish or announce anything.
+     */
+    public fun selectPublishFile(item: LocalImport) {
+        publishSelection = item
+        publishError = null
+        lastPublished = null
+    }
+
+    /** Chooses a file and opens the publish form. */
+    public fun beginPublish(item: LocalImport) {
+        selectPublishFile(item)
+        navigateTo(AppDestination.Publish)
+    }
+
+    /** Clears the last publish result so the form can be reused. */
+    public fun clearPublishResult() {
+        lastPublished = null
+        publishError = null
+    }
+
+    /**
+     * Reads every page of locally owned publications.
+     *
+     * The listing is local metadata only; it never contacts a peer.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun refreshPublications() {
+        val gateway = publicationGateway
+        if (gateway == null) {
+            publicationsError = "core_unavailable"
+            publicationsLoaded = true
+            return
+        }
+        if (publicationsLoading) {
+            return
+        }
+        publicationsLoading = true
+        publicationsError = null
+        try {
+            val collected = mutableListOf<LocalPublication>()
+            var cursor: String? = null
+            var total = 0
+            do {
+                val page = gateway.listLocal(cursor, PUBLICATIONS_PAGE_SIZE)
+                collected += page.publications
+                total = page.total
+                cursor = page.nextCursor
+            } while (cursor != null && collected.size < PUBLICATIONS_MAX_ITEMS)
+            publications = collected
+            publicationsTotal = maxOf(total, collected.size)
+            publicationsLoaded = true
+        } catch (_: Exception) {
+            publicationsError = "publications_unavailable"
+            publicationsLoaded = true
+        } finally {
+            publicationsLoading = false
+        }
+    }
+
+    /**
+     * Signs and stores the selected file, then refreshes both local lists.
+     *
+     * With networking disabled the record is stored and served only on this
+     * device; nothing is announced or sent to a peer.
+     */
+    public suspend fun publishSelected(
+        displayName: String,
+        description: String,
+        category: PublicationCategory,
+        tags: List<String>,
+    ): PublishResult {
+        val gateway = publicationGateway
+        val selection = publishSelection
+        val name = displayName.trim()
+        val failure =
+            when {
+                gateway == null -> "core_unavailable"
+                selection == null -> "no_file_selected"
+                name.isEmpty() -> "display_name_required"
+                publishing -> "publish_in_progress"
+                else -> null
+            }
+        if (failure != null || gateway == null || selection == null) {
+            publishError = failure
+            return PublishResult.Failed(failure ?: "core_unavailable")
+        }
+        publishing = true
+        publishError = null
+        lastPublished = null
+        return try {
+            val result =
+                gateway.publish(
+                    PublishRequest(
+                        contentId = selection.contentId,
+                        displayName = name,
+                        description = description.trim(),
+                        category = category,
+                        tags = normalizeTags(tags),
+                    ),
+                )
+            when (result) {
+                is PublishResult.Published -> {
+                    lastPublished = result
+                    publishSelection = null
+                    refreshLibrary()
+                    refreshPublications()
+                }
+
+                is PublishResult.Failed -> {
+                    publishError = result.detail
+                }
+            }
+            result
+        } finally {
+            publishing = false
+        }
+    }
+
+    /** Reads one stored publication for the details screen. */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun openPublication(publicationId: String) {
+        val gateway = publicationGateway
+        if (gateway == null) {
+            publicationDetails = null
+            publicationDetailsError = "core_unavailable"
+            return
+        }
+        publicationDetailsLoading = true
+        publicationDetailsError = null
+        try {
+            val record = gateway.publication(publicationId)
+            publicationDetails = record
+            if (record == null) {
+                publicationDetailsError = "not_found"
+            }
+        } catch (_: Exception) {
+            publicationDetails = null
+            publicationDetailsError = "publication_unavailable"
+        } finally {
+            publicationDetailsLoading = false
+        }
+    }
+
+    /**
+     * Signs a tombstone for one local publication.
+     *
+     * Local bytes are retained; only this device stops serving the record.
+     */
+    @Suppress("ReturnCount")
+    public suspend fun unpublishPublication(publicationId: String): UnpublishResult {
+        val gateway = publicationGateway ?: return UnpublishResult.Failed("core_unavailable")
+        if (unpublishing) {
+            return UnpublishResult.Failed("unpublish_in_progress")
+        }
+        unpublishing = true
+        unpublishFailed = false
+        return try {
+            val result = gateway.unpublish(publicationId)
+            if (result is UnpublishResult.Unpublished) {
+                refreshPublications()
+                openPublication(publicationId)
+            } else {
+                unpublishFailed = true
+            }
+            result
+        } finally {
+            unpublishing = false
+        }
+    }
+
+    private fun normalizeTags(tags: List<String>): List<String> =
+        tags
+            .map { tag -> tag.trim() }
+            .filter { tag -> tag.isNotEmpty() }
+            .distinct()
+            .take(MAX_PUBLICATION_TAGS)
+
+    /**
      * Advances a first-launch shell that already has a real identity.
      *
      * The screen only moves once, when identity availability changes, so a
@@ -262,6 +506,9 @@ public class NexusAppController(
     private companion object {
         const val LIBRARY_PAGE_SIZE: Int = 50
         const val LIBRARY_MAX_ITEMS: Int = 500
+        const val PUBLICATIONS_PAGE_SIZE: Int = 50
+        const val PUBLICATIONS_MAX_ITEMS: Int = 500
+        const val MAX_PUBLICATION_TAGS: Int = 10
     }
 }
 
