@@ -59,14 +59,8 @@ fun main() =
                 coreScope.cancel()
             }
         }
-        val controller =
-            remember(coreHost) {
-                NexusAppController(
-                    themeStore = themeStore,
-                    coreStatus = coreHost.status,
-                    identityGateway = coreHost,
-                )
-            }
+        val controller = remember(coreHost) { desktopController(themeStore, coreHost) }
+        val importPicker = remember { DesktopImportPicker() }
 
         Window(
             onCloseRequest = ::exitApplication,
@@ -93,9 +87,21 @@ fun main() =
             LaunchedEffect(Unit) {
                 window.minimumSize = Dimension(MINIMUM_WINDOW_WIDTH, MINIMUM_WINDOW_HEIGHT)
             }
-            NexusApp(controller = controller)
+            NexusApp(controller = controller, importPicker = importPicker)
         }
     }
+
+/** Builds the shell controller with the real core status and gateways. */
+private fun desktopController(
+    themeStore: PreferencesThemeStore,
+    coreHost: CoreHost,
+): NexusAppController =
+    NexusAppController(
+        themeStore = themeStore,
+        coreStatus = coreHost.status,
+        identityGateway = coreHost,
+        libraryGateway = coreHost,
+    )
 
 /**
  * Absolute per-user data root shared by the core database, content store, and

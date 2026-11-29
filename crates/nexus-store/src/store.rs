@@ -20,10 +20,10 @@ use crate::error::{StoreError, StoreResult};
 use crate::managed_store::ManagedStore;
 use crate::model::{
     AbuseCategory, AbuseReport, BlockReason, BlockedPeer, ContentRecord, ContentReference, ContentState,
-    DownloadRecord, DownloadState, HostingLimits, IdentityReference, ImportedContent, MAX_ABUSE_REPORTS,
-    MAX_BLOCKED_PEERS, MAX_SECURITY_NOTE_BYTES, PeerObservation, ProfileCacheOutcome, ProfileConflict,
-    ProfileFreshness, ProfileRecord, ProfileState, PublicationAvailability, PublicationCacheOutcome, PublicationRecord,
-    ReferenceType, ReleaseOutcome, ReplicaRecord, ReplicaState, ReplicaUsage, TombstoneRecord,
+    DownloadRecord, DownloadState, HostingLimits, IdentityReference, ImportedContent, LocalImportRecord,
+    MAX_ABUSE_REPORTS, MAX_BLOCKED_PEERS, MAX_SECURITY_NOTE_BYTES, PeerObservation, ProfileCacheOutcome,
+    ProfileConflict, ProfileFreshness, ProfileRecord, ProfileState, PublicationAvailability, PublicationCacheOutcome,
+    PublicationRecord, ReferenceType, ReleaseOutcome, ReplicaRecord, ReplicaState, ReplicaUsage, TombstoneRecord,
 };
 use crate::paths::{safe_display_name, unique_export_path, validate_store_component};
 use crate::quota::{MAX_FILE_SIZE, QuotaPolicy, QuotaUsage};
@@ -691,6 +691,81 @@ impl Store {
                 })
             })?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+    }
+
+    /// Records the display name for a completed streaming import.
+    ///
+    /// The content row must already exist. Repeating the call keeps the first
+    /// import time and updates the display name.
+    pub fn record_local_import(&self, content_id: &str, display_name: &str) -> StoreResult<()> {
+        validate_content_id(content_id)?;
+        if !self.content_exists(content_id)? {
+            return Err(StoreError::ContentMissing(content_id.to_owned()));
+        }
+        let content = content_id.to_owned();
+        let name = safe_display_name(display_name);
+        let now = now_secs();
+        self.db.write(move |connection| {
+            connection.execute(
+                "INSERT INTO local_imports (content_id, display_name, imported_at)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(content_id) DO UPDATE SET display_name = excluded.display_name",
+                params![content, name, now],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Lists imported files still waiting to be adopted, ordered by content ID.
+    ///
+    /// The cursor is the last content ID of the previous page. A content row
+    /// imported before the display-name table existed is still listed with a
+    /// generic name.
+    pub fn local_imports(&self, cursor: Option<&str>, limit: usize) -> StoreResult<Vec<LocalImportRecord>> {
+        if let Some(cursor) = cursor {
+            validate_content_id(cursor)?;
+        }
+        let cursor = cursor.map(str::to_owned);
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        self.db.read(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT r.content_id,
+                        COALESCE(MAX(l.display_name), 'Imported file'),
+                        c.size_bytes,
+                        COALESCE(MAX(l.imported_at), MIN(r.created_at)),
+                        c.state
+                 FROM content_refs r
+                 JOIN contents c ON c.content_id = r.content_id
+                 LEFT JOIN local_imports l ON l.content_id = r.content_id
+                 WHERE r.ref_type = 'local_import' AND (?1 IS NULL OR r.content_id > ?1)
+                 GROUP BY r.content_id, c.size_bytes, c.state
+                 ORDER BY r.content_id ASC
+                 LIMIT ?2",
+            )?;
+            let rows = statement.query_map(params![cursor, limit], |row| {
+                let state: String = row.get(4)?;
+                Ok(LocalImportRecord {
+                    content_id: row.get(0)?,
+                    display_name: row.get(1)?,
+                    size_bytes: row.get(2)?,
+                    imported_at: row.get(3)?,
+                    state: ContentState::parse(&state).ok_or_else(|| invalid_enum(4, "content state", &state))?,
+                })
+            })?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+    }
+
+    /// Number of distinct imported files still waiting to be adopted.
+    pub fn local_import_count(&self) -> StoreResult<u64> {
+        self.db.read(|connection| {
+            let count: i64 = connection.query_row(
+                "SELECT COUNT(DISTINCT content_id) FROM content_refs WHERE ref_type = 'local_import'",
+                [],
+                |row| row.get(0),
+            )?;
+            Ok(u64::try_from(count).unwrap_or(0))
         })
     }
 
@@ -1941,6 +2016,7 @@ impl Store {
                 "DELETE FROM content_refs WHERE content_id = ?1 AND ref_type = 'local_import'",
                 [&content],
             )?;
+            transaction.execute("DELETE FROM local_imports WHERE content_id = ?1", [&content])?;
             transaction.execute(
                 "INSERT INTO content_refs (content_id, ref_type, owner_id, created_at)
                  VALUES (?1, 'publication_original', ?2, ?3)
