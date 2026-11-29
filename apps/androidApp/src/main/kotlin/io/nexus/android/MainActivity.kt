@@ -34,11 +34,16 @@ class MainActivity : ComponentActivity() {
                                     themeStore = themeStore,
                                     initialState = NexusAppState.fromPersistenceTokens(tokens),
                                     coreStatus = coreHost.status,
+                                    identityGateway = coreHost,
                                 )
                             },
                         ),
                 ) {
-                    NexusAppController(themeStore = themeStore, coreStatus = coreHost.status)
+                    NexusAppController(
+                        themeStore = themeStore,
+                        coreStatus = coreHost.status,
+                        identityGateway = coreHost,
+                    )
                 }
 
             BackHandler(enabled = controller.state.canGoBack) {

@@ -2,6 +2,9 @@ package io.nexus.core.client
 
 import io.nexus.core.api.CoreAvailability
 import io.nexus.core.api.CoreStatus
+import io.nexus.core.api.IdentityCreationResult
+import io.nexus.core.api.IdentityGateway
+import io.nexus.core.api.IdentityStatus
 import io.nexus.model.NexusEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,15 +32,21 @@ public class CoreHost(
     private val config: NativeConfig,
     private val secretStore: LocalSecretStore,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-) : AutoCloseable {
+) : IdentityGateway,
+    AutoCloseable {
     private val mutableStatus = MutableStateFlow(CoreStatus.unavailable())
+    private val mutableIdentityStatus = MutableStateFlow(IdentityStatus.unavailable())
     private var client: NativeCoreClient? = null
     private var statusJob: Job? = null
+    private var identityJob: Job? = null
     private var starting: Job? = null
     private var closed: Boolean = false
 
     /** Current lifecycle status; safe to collect from UI code. */
     public val status: StateFlow<CoreStatus> = mutableStatus.asStateFlow()
+
+    /** Current identity status; safe to collect from UI code. */
+    override val identityStatus: StateFlow<IdentityStatus> = mutableIdentityStatus.asStateFlow()
 
     /** True once the core is started and its handle is open. */
     public val isStarted: Boolean
@@ -77,6 +86,7 @@ public class CoreHost(
             return
         }
         publish(existing)
+        refreshIdentityStatusQuietly()
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -114,7 +124,9 @@ public class CoreHost(
                     }
                 }
             }
+        identityJob = scope.launch { collectIdentityEvents(created) }
         publish(created)
+        refreshIdentityStatusQuietly()
     }
 
     /**
@@ -131,11 +143,88 @@ public class CoreHost(
         return withContext(Dispatchers.IO) { current.invoke(methodId, params) }
     }
 
+    /** Re-reads the identity state from the running core. */
+    override suspend fun refresh(): IdentityStatus {
+        val status =
+            if (isStarted) {
+                decodeIdentityStatus(invoke(IDENTITY_STATUS_METHOD_ID))
+            } else {
+                IdentityStatus.unavailable()
+            }
+        mutableIdentityStatus.value = status
+        return status
+    }
+
+    /**
+     * Creates the local identity.
+     *
+     * A supplied display name is saved only as a local profile draft. Nothing
+     * is published, announced, or sent to a peer.
+     */
+    override suspend fun create(displayName: String?): IdentityCreationResult {
+        val name = displayName?.trim()?.takeIf { it.isNotEmpty() }
+        val params =
+            if (name == null) {
+                CborValue.emptyMap()
+            } else {
+                CborValue.textMap("display_name" to CborValue.Text(name))
+            }
+        val result =
+            if (isStarted) {
+                try {
+                    val created = invoke(IDENTITY_CREATE_METHOD_ID, params)
+                    val status = decodeIdentityStatus(created)
+                    mutableIdentityStatus.value = status
+                    val createdAtMs = (created.mapGet("created_at_ms") as? CborValue.Unsigned)?.value?.toLong() ?: 0L
+                    IdentityCreationResult.Created(status, createdAtMs)
+                } catch (error: NexusException) {
+                    IdentityCreationResult.Failed(describe(error))
+                }
+            } else {
+                IdentityCreationResult.Failed("core_unavailable")
+            }
+        return result
+    }
+
+    private suspend fun refreshIdentityStatusQuietly() {
+        try {
+            refresh()
+        } catch (_: NexusException) {
+            mutableIdentityStatus.value = IdentityStatus.unavailable()
+        }
+    }
+
+    private suspend fun collectIdentityEvents(current: NativeCoreClient) {
+        current.nativeEvents.collect { event ->
+            when (event.type) {
+                IDENTITY_READY_EVENT -> {
+                    val identityId = (event.data.mapGet("identity_id") as? CborValue.Text)?.value
+                    if (identityId != null) {
+                        mutableIdentityStatus.value = IdentityStatus.ready(identityId)
+                    }
+                }
+
+                IDENTITY_LOCKED_EVENT -> {
+                    val reason = (event.data.mapGet("reason") as? CborValue.Text)?.value
+                    mutableIdentityStatus.value = IdentityStatus.locked(reason)
+                }
+
+                CORE_STATE_EVENT -> {
+                    val state = (event.data.mapGet("state") as? CborValue.Text)?.value
+                    if (state == "running") {
+                        refreshIdentityStatusQuietly()
+                    }
+                }
+            }
+        }
+    }
+
     /** Stops the core while keeping the process able to start it again. */
     public suspend fun stop() {
         val current = client ?: return
         current.stop()
         publish(current)
+        mutableIdentityStatus.value = IdentityStatus.unavailable()
     }
 
     /** Releases the native handle and stops status collection. */
@@ -148,14 +237,46 @@ public class CoreHost(
         starting = null
         statusJob?.cancel()
         statusJob = null
+        identityJob?.cancel()
+        identityJob = null
         client?.close()
         client = null
         mutableStatus.value = CoreStatus.unavailable()
+        mutableIdentityStatus.value = IdentityStatus.unavailable()
     }
 
     private fun publish(current: NativeCoreClient) {
         val snapshot = current.snapshot()
         mutableStatus.value = CoreStatus.from(snapshot.state, snapshot.protocolVersion)
+    }
+
+    private fun decodeIdentityStatus(value: CborValue): IdentityStatus {
+        val state = (value.mapGet("state") as? CborValue.Text)?.value
+        return when (state) {
+            "absent" -> {
+                IdentityStatus.absent()
+            }
+
+            "locked" -> {
+                IdentityStatus.locked((value.mapGet("reason") as? CborValue.Text)?.value)
+            }
+
+            "ready" -> {
+                val identityId = (value.mapGet("identity_id") as? CborValue.Text)?.value
+                val version =
+                    (value.mapGet("key_format_version") as? CborValue.Unsigned)?.value?.toInt()
+                        ?: 1
+                if (identityId == null) {
+                    IdentityStatus.locked("identity_unavailable")
+                } else {
+                    IdentityStatus.ready(identityId, version)
+                }
+            }
+
+            else -> {
+                IdentityStatus.locked("identity_unavailable")
+            }
+        }
     }
 
     private fun describe(error: Throwable): String =
@@ -167,4 +288,16 @@ public class CoreHost(
             is UnsatisfiedLinkError -> "native library is not available"
             else -> error.message?.takeIf { it.isNotBlank() } ?: "core unavailable"
         }
+
+    public companion object {
+        /** `identity.create` method ID. */
+        public const val IDENTITY_CREATE_METHOD_ID: Int = 0x0201
+
+        /** `identity.status` method ID. */
+        public const val IDENTITY_STATUS_METHOD_ID: Int = 0x0202
+
+        private const val IDENTITY_READY_EVENT: String = "identity.ready"
+        private const val IDENTITY_LOCKED_EVENT: String = "identity.locked"
+        private const val CORE_STATE_EVENT: String = "core.state"
+    }
 }

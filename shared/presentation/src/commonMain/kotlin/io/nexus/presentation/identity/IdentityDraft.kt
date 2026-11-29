@@ -15,9 +15,9 @@ public enum class BioError {
 /**
  * Local identity setup form state.
  *
- * Stage 04 never generates keys or stores a profile. The draft exists so
- * validation, error presentation, and navigation can be tested before the real
- * identity stage.
+ * The form only validates input; the native core creates the keypair and saves
+ * the optional local profile draft. Keeping the draft platform-free lets
+ * validation and navigation stay covered by JVM tests.
  */
 public data class IdentityDraft(
     public val displayName: String = "",

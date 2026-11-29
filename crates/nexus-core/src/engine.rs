@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use nexus_crypto::{DomainTag, SignatureBytes, Value};
-use nexus_identity::{Identity, IdentityVault, LocalEncryptionKey};
+use nexus_identity::{Identity, IdentityError, IdentityVault, LocalEncryptionKey};
 use nexus_net::{Network, NetworkConfig, NetworkState, NetworkStatus, PeerDiscovery, PeerSnapshot};
 use nexus_protocol::index_provider_key;
 use nexus_store::{MAX_FILE_SIZE, QuotaPolicy, QuotaUsage, Store, StoreConfig, StoreError, safe_display_name};
@@ -26,6 +26,9 @@ use crate::ops::{CancelOutcome, CancelToken, OPERATION_WORKERS, OperationRegistr
 use crate::replicas::MaintenanceHandle;
 use crate::search::CoreIndexProvider;
 use crate::streaming::{ExportCursor, FinishedImport, ImportError, ImportSession, MAX_STREAM_CHUNK};
+
+/// On-disk identity key format reported by `identity.status`.
+const IDENTITY_KEY_FORMAT_VERSION: u64 = 1;
 
 /// Lifecycle state of one core instance.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -535,6 +538,8 @@ impl Engine {
             0x0101 => self.system_info().map(MethodOutcome::Result),
             0x0102 => self.system_health().map(MethodOutcome::Result),
             0x0103 => self.system_snapshot(&params).map(MethodOutcome::Result),
+            0x0201 => self.identity_create(&params),
+            0x0202 => self.identity_status_method().map(MethodOutcome::Result),
             0x0301 => self.profile_get_local(),
             0x0302 => self.profile_publish(&params),
             0x0303 => self.profile_lookup(&params),
@@ -933,6 +938,96 @@ impl Engine {
             }
             Err(_) => IdentitySlot::locked("identity_unavailable"),
         }
+    }
+
+    /// Creates the local identity, optionally saving the first profile draft.
+    ///
+    /// The keypair is generated and sealed before the identity slot is marked
+    /// ready. A display name only produces a local draft profile; it never
+    /// publishes or announces anything.
+    fn identity_create(&self, params: &Value) -> Result<MethodOutcome, CoreError> {
+        self.require_running()?;
+        match self.identity_status() {
+            IdentityStatus::Ready { .. } => {
+                return Ok(MethodOutcome::Domain(DomainError::new(
+                    DomainCode::Conflict,
+                    "An identity already exists on this device.",
+                )));
+            }
+            IdentityStatus::Locked { reason } => {
+                return Ok(MethodOutcome::Domain(locked_error(&reason)));
+            }
+            IdentityStatus::Absent => {}
+        }
+        let display_name = match map_get(params, "display_name") {
+            None => None,
+            Some(Value::Text(name)) => Some(name.trim()).filter(|name| !name.is_empty()).map(str::to_owned),
+            Some(_) => return Ok(MethodOutcome::Domain(DomainError::invalid("display_name must be text"))),
+        };
+        let vault = match IdentityVault::new(self.config.data_root.clone()) {
+            Ok(vault) => vault,
+            Err(error) => return Ok(MethodOutcome::Domain(identity_domain_error(error))),
+        };
+        let key = match LocalEncryptionKey::from_slice(&self.secret) {
+            Ok(key) => key,
+            Err(_) => return Ok(MethodOutcome::Domain(locked_error("local_secret_invalid"))),
+        };
+        let identity = match vault.create(&key) {
+            Ok(identity) => identity,
+            Err(error) => return Ok(MethodOutcome::Domain(identity_domain_error(error))),
+        };
+        let identity_id = identity.identity_id().to_string();
+        let created_at_ms = identity.created_at_ms();
+        {
+            let mut slot = self.identity.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            slot.status = IdentityStatus::Ready {
+                identity_id: identity_id.clone(),
+            };
+            slot.identity = Some(identity);
+        }
+        self.try_emit(PendingEvent::durable(
+            "identity.ready",
+            Value::Map(vec![(
+                Value::Text("identity_id".to_owned()),
+                Value::Text(identity_id.clone()),
+            )]),
+        ));
+        let profile_saved = match display_name {
+            Some(display_name) => self.save_first_profile_draft(&display_name),
+            None => false,
+        };
+        Ok(MethodOutcome::Result(Value::Map(vec![
+            (Value::Text("state".to_owned()), Value::Text("ready".to_owned())),
+            (Value::Text("identity_id".to_owned()), Value::Text(identity_id)),
+            (Value::Text("created_at_ms".to_owned()), Value::Unsigned(created_at_ms)),
+            (
+                Value::Text("key_format_version".to_owned()),
+                Value::Unsigned(IDENTITY_KEY_FORMAT_VERSION),
+            ),
+            (Value::Text("backup_warning".to_owned()), Value::Bool(true)),
+            (Value::Text("profile_saved".to_owned()), Value::Bool(profile_saved)),
+        ])))
+    }
+
+    /// Saves the onboarding display name as a local, unsigned-for-network draft.
+    ///
+    /// The identity is already created at this point, so a draft failure is
+    /// reported through `profile_saved` instead of failing the whole call.
+    fn save_first_profile_draft(&self, display_name: &str) -> bool {
+        let params = Value::Map(vec![
+            (
+                Value::Text("display_name".to_owned()),
+                Value::Text(display_name.to_owned()),
+            ),
+            (Value::Text("publish".to_owned()), Value::Bool(false)),
+        ]);
+        matches!(self.profile_publish(&params), Ok(MethodOutcome::Result(_)))
+    }
+
+    /// Returns the documented `identity.status` map.
+    fn identity_status_method(&self) -> Result<Value, CoreError> {
+        self.require_running()?;
+        Ok(identity_value(&self.identity_status()))
     }
 
     pub(crate) fn identity_status(&self) -> IdentityStatus {
@@ -1743,7 +1838,42 @@ fn identity_value(status: &IdentityStatus) -> Value {
         IdentityStatus::Ready { identity_id } => Value::Map(vec![
             (Value::Text("state".to_owned()), Value::Text("ready".to_owned())),
             (Value::Text("identity_id".to_owned()), Value::Text(identity_id.clone())),
+            (
+                Value::Text("key_format_version".to_owned()),
+                Value::Unsigned(IDENTITY_KEY_FORMAT_VERSION),
+            ),
         ]),
+    }
+}
+
+fn locked_error(reason: &str) -> DomainError {
+    DomainError::new(DomainCode::Locked, "The identity is locked.").with_details(Value::Map(vec![(
+        Value::Text("reason".to_owned()),
+        Value::Text(reason.to_owned()),
+    )]))
+}
+
+fn identity_domain_error(error: IdentityError) -> DomainError {
+    match error {
+        IdentityError::AlreadyExists => {
+            DomainError::new(DomainCode::Conflict, "An identity already exists on this device.")
+        }
+        IdentityError::NotFound => DomainError::new(DomainCode::NotFound, "No identity exists on this device."),
+        IdentityError::DecryptionFailed => DomainError::new(DomainCode::Locked, "The identity could not be unlocked."),
+        IdentityError::UnsafePath | IdentityError::SymlinkRejected => {
+            DomainError::new(DomainCode::IoError, "The identity store path is not safe.")
+        }
+        IdentityError::Io(_) => DomainError::new(DomainCode::IoError, "The identity store is unavailable."),
+        IdentityError::Crypto(_) | IdentityError::InvalidMetadata | IdentityError::InvalidIdentityFile => {
+            DomainError::new(DomainCode::Internal, "The identity could not be created.")
+        }
+        IdentityError::UnsupportedFormat
+        | IdentityError::UnsupportedBackupVersion
+        | IdentityError::MalformedBackup
+        | IdentityError::BackupUnreadable => DomainError::invalid("The identity file is not supported."),
+        IdentityError::WeakPassphrase { .. } | IdentityError::EmptyPassphrase | IdentityError::PassphraseTooLong => {
+            DomainError::invalid(error.to_string())
+        }
     }
 }
 

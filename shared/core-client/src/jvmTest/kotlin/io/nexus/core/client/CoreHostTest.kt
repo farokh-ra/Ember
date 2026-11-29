@@ -1,6 +1,8 @@
 package io.nexus.core.client
 
 import io.nexus.core.api.CoreAvailability
+import io.nexus.core.api.IdentityCreationResult
+import io.nexus.core.api.IdentityStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -126,6 +128,87 @@ class CoreHostTest {
             }
         }
 
+    @Test
+    fun identityStatusIsUnavailableBeforeTheCoreStarts() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                assertEquals(IdentityStatus.unavailable(), host.refresh())
+                assertEquals(IdentityStatus.unavailable(), host.identityStatus.value)
+                assertEquals(IdentityCreationResult.Failed("core_unavailable"), host.create("Ada"))
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun identityStatusIsReadAfterStart() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                assertEquals(IdentityStatus.absent(), host.identityStatus.value)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun creatingAnIdentityPublishesReadyStatus() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val result = host.create("Ada Lovelace")
+
+                assertTrue(result is IdentityCreationResult.Created)
+                assertEquals("nx1testidentity", result.status.identityId)
+                assertEquals(1_700_000_000_000L, result.createdAtMs)
+                assertTrue(host.identityStatus.value.isReady)
+                assertEquals("nx1testidentity", host.identityStatus.value.identityId)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun aDomainFailureIsReturnedAsAFailedCreation() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")), failCreate = true)
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val result = host.create("Ada Lovelace")
+
+                assertEquals(IdentityCreationResult.Failed("conflict"), result)
+                assertFalse(host.identityStatus.value.isReady)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
     private class FakeSecretStore : LocalSecretStore {
         override fun loadOrCreate(): ByteArray = ByteArray(32) { 7 }
     }
@@ -133,11 +216,15 @@ class CoreHostTest {
     private class FakeBridge(
         private val events: List<ByteArray> = emptyList(),
         override val abiVersion: Int = NativeCoreClient.ABI_VERSION,
+        private val failCreate: Boolean = false,
     ) : NativeBridge {
         override val version: String = "0.1.0-test"
 
         @Volatile
         var destroyed: Boolean = false
+
+        @Volatile
+        private var created: Boolean = false
 
         private val pending = ArrayDeque(events)
 
@@ -162,17 +249,65 @@ class CoreHostTest {
             handle: Long,
             methodId: Int,
             request: ByteArray,
-        ): NativeBytesResult =
-            NativeBytesResult(
+        ): NativeBytesResult {
+            if (methodId == CoreHost.IDENTITY_CREATE_METHOD_ID && failCreate) {
+                return NativeBytesResult(
+                    NativeStatus.OK,
+                    encodeCbor(
+                        CborValue.textMap(
+                            "ok" to CborValue.Bool(false),
+                            "error" to
+                                CborValue.textMap(
+                                    "code" to CborValue.Text("conflict"),
+                                    "message" to CborValue.Text("An identity already exists on this device."),
+                                    "retryable" to CborValue.Bool(false),
+                                ),
+                        ),
+                        CborLimits.Default,
+                    ),
+                )
+            }
+            val result =
+                when (methodId) {
+                    CoreHost.IDENTITY_STATUS_METHOD_ID -> {
+                        if (created) {
+                            CborValue.textMap(
+                                "state" to CborValue.Text("ready"),
+                                "identity_id" to CborValue.Text(IDENTITY_ID),
+                                "key_format_version" to CborValue.Unsigned(1u),
+                            )
+                        } else {
+                            CborValue.textMap("state" to CborValue.Text("absent"))
+                        }
+                    }
+
+                    CoreHost.IDENTITY_CREATE_METHOD_ID -> {
+                        created = true
+                        CborValue.textMap(
+                            "state" to CborValue.Text("ready"),
+                            "identity_id" to CborValue.Text(IDENTITY_ID),
+                            "created_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                            "key_format_version" to CborValue.Unsigned(1u),
+                            "backup_warning" to CborValue.Bool(true),
+                            "profile_saved" to CborValue.Bool(true),
+                        )
+                    }
+
+                    else -> {
+                        CborValue.textMap("protocol_version" to CborValue.Text("1.0"))
+                    }
+                }
+            return NativeBytesResult(
                 NativeStatus.OK,
                 encodeCbor(
                     CborValue.textMap(
                         "ok" to CborValue.Bool(true),
-                        "result" to CborValue.textMap("protocol_version" to CborValue.Text("1.0")),
+                        "result" to result,
                     ),
                     CborLimits.Default,
                 ),
             )
+        }
 
         override fun nextEvent(
             handle: Long,
@@ -227,6 +362,7 @@ class CoreHostTest {
 
         private companion object {
             private const val HANDLE: Long = 42
+            private const val IDENTITY_ID: String = "nx1testidentity"
         }
     }
 

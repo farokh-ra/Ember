@@ -11,12 +11,12 @@ public sealed interface AppDestination {
     /** Stable token used to persist and restore this destination. */
     public val route: String
 
-    /** First-launch welcome and honest preview introduction. */
+    /** First-launch welcome and honest introduction to the local identity. */
     public data object Welcome : AppDestination {
         override val route: String = "welcome"
     }
 
-    /** Local identity setup form; Stage 04 only creates a demo session. */
+    /** Local identity creation; the shell sends the name to the core. */
     public data object IdentitySetup : AppDestination {
         override val route: String = "identity"
     }
