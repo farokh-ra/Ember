@@ -20,6 +20,7 @@ import io.nexus.ui.components.NexusCard
 import io.nexus.ui.components.NexusInfoBanner
 import io.nexus.ui.components.NexusPrimaryButton
 import io.nexus.ui.components.NexusScreen
+import io.nexus.ui.components.NexusSecondaryButton
 import io.nexus.ui.components.NexusSectionHeader
 import io.nexus.ui.components.NexusTag
 import io.nexus.ui.components.StatusBadge
@@ -49,6 +50,7 @@ public fun LibraryScreen(
     importFailed: Boolean,
     coreReady: Boolean,
     onImport: () -> Unit,
+    onPublish: (LocalImport) -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -130,7 +132,12 @@ public fun LibraryScreen(
             }
 
             else -> {
-                imports.forEach { item -> LibraryRow(item = item) }
+                imports.forEach { item ->
+                    LibraryRow(
+                        item = item,
+                        onPublish = { onPublish(item) },
+                    )
+                }
             }
         }
     }
@@ -181,7 +188,10 @@ private fun ImportProgressCard(
 }
 
 @Composable
-private fun LibraryRow(item: LocalImport) {
+private fun LibraryRow(
+    item: LocalImport,
+    onPublish: () -> Unit,
+) {
     val strings = LocalNexusStrings.current
     NexusCard(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -219,6 +229,11 @@ private fun LibraryRow(item: LocalImport) {
             text = if (item.verified) strings.libraryVerified else strings.libraryUnverified,
             tone = if (item.verified) StatusTone.AVAILABLE else StatusTone.CAUTION,
             icon = if (item.verified) NexusIcons.Check else NexusIcons.Warning,
+        )
+        NexusSecondaryButton(
+            text = strings.libraryPublish,
+            onClick = onPublish,
+            icon = NexusIcons.Upload,
         )
     }
 }

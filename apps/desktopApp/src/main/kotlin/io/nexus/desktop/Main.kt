@@ -101,6 +101,7 @@ private fun desktopController(
         coreStatus = coreHost.status,
         identityGateway = coreHost,
         libraryGateway = coreHost,
+        publicationGateway = coreHost,
     )
 
 /**

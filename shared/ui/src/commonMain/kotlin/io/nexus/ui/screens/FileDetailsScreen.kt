@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package io.nexus.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.nexus.core.api.LocalPublication
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.content.previewContentState
@@ -45,16 +48,72 @@ import io.nexus.ui.components.StatusBadge
 import io.nexus.ui.components.StatusTone
 import io.nexus.ui.components.UnpublishedBadge
 import io.nexus.ui.components.demoCategoryLabel
+import io.nexus.ui.components.formatByteSize
 import io.nexus.ui.icons.NexusIcons
 import io.nexus.ui.resources.LocalNexusStrings
 import io.nexus.ui.resources.NexusStrings
 import io.nexus.ui.theme.NexusBreakpoints
 import io.nexus.ui.theme.NexusSpacing
 
-/** Details for one publication record with all availability and verification states. */
+/**
+ * Details for one publication record.
+ *
+ * Records that exist in the sample catalogue render the demo state machine.
+ * Every other record ID is treated as a locally owned signed publication and
+ * read from the core; nothing is fetched, because networking is disabled.
+ */
 @Composable
 public fun FileDetailsScreen(
     recordId: String,
+    scenario: PreviewScenario,
+    network: PreviewNetworkState,
+    localPublication: LocalPublication?,
+    localLoading: Boolean,
+    localError: String?,
+    unpublishing: Boolean,
+    unpublishFailed: Boolean,
+    onRetry: () -> Unit,
+    onUnpublish: (String) -> Unit,
+    onOpenProfile: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    onScenarioChange: (PreviewScenario) -> Unit,
+    onNetworkChange: (PreviewNetworkState) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val demo = remember(recordId) { DemoCatalog.publication(recordId) }
+    if (demo == null) {
+        LocalPublicationDetails(
+            publicationId = recordId,
+            publication = localPublication,
+            loading = localLoading,
+            error = localError,
+            unpublishing = unpublishing,
+            unpublishFailed = unpublishFailed,
+            onRetry = onRetry,
+            onUnpublish = onUnpublish,
+            onBack = onBack,
+            modifier = modifier,
+        )
+        return
+    }
+    DemoFileDetailsScreen(
+        publication = demo,
+        scenario = scenario,
+        network = network,
+        onScenarioChange = onScenarioChange,
+        onNetworkChange = onNetworkChange,
+        onOpenProfile = onOpenProfile,
+        onShowMessage = onShowMessage,
+        onBack = onBack,
+        modifier = modifier,
+    )
+}
+
+/** Demo details for one sample publication record. */
+@Composable
+private fun DemoFileDetailsScreen(
+    publication: DemoPublication,
     scenario: PreviewScenario,
     network: PreviewNetworkState,
     onScenarioChange: (PreviewScenario) -> Unit,
@@ -65,26 +124,7 @@ public fun FileDetailsScreen(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalNexusStrings.current
-    val publication = remember(recordId) { DemoCatalog.publication(recordId) }
     var showUnpublishDialog by remember { mutableStateOf(false) }
-
-    if (publication == null) {
-        NexusScreen(
-            modifier = modifier,
-            title = strings.fileDetailsTitle,
-            onBack = onBack,
-        ) {
-            ContentStatePanel(
-                title = strings.fileNotFoundTitle,
-                body = strings.fileNotFoundBody,
-                icon = NexusIcons.File,
-                tone = StatusTone.NEUTRAL,
-                actionLabel = strings.fileBackToExplore,
-                onAction = onBack,
-            )
-        }
-        return
-    }
 
     val content = previewContentState(scenario) { publication }
 
@@ -550,4 +590,359 @@ private fun previewReason(
         DemoPreviewReason.PLAIN_TEXT -> strings.filePreviewReasonPlainText
         DemoPreviewReason.RASTER_IMAGE -> strings.filePreviewReasonRasterImage
         DemoPreviewReason.UNSUPPORTED_FORMAT -> strings.filePreviewReasonUnsupported
+    }
+
+/** Real details for a signed publication owned by this device. */
+@Composable
+private fun LocalPublicationDetails(
+    publicationId: String,
+    publication: LocalPublication?,
+    loading: Boolean,
+    error: String?,
+    unpublishing: Boolean,
+    unpublishFailed: Boolean,
+    onRetry: () -> Unit,
+    onUnpublish: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier,
+) {
+    val strings = LocalNexusStrings.current
+    var showUnpublishDialog by remember { mutableStateOf(false) }
+
+    if (publication == null) {
+        NexusScreen(
+            modifier = modifier,
+            title = strings.fileDetailsTitle,
+            onBack = onBack,
+        ) {
+            if (loading) {
+                Text(
+                    text = strings.loadingTitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                ContentStatePanel(
+                    title =
+                        if (error == null) {
+                            strings.fileNotFoundTitle
+                        } else {
+                            strings.libraryErrorTitle
+                        },
+                    body = strings.publishDetailsUnavailableBody,
+                    icon = NexusIcons.File,
+                    tone = StatusTone.NEUTRAL,
+                    actionLabel = strings.libraryRetry,
+                    onAction = onRetry,
+                )
+            }
+        }
+        return
+    }
+
+    NexusScreen(
+        modifier = modifier,
+        title = publication.title,
+        subtitle = "${strings.fileOwnedByYou} · ${strings.availabilityLocal}",
+        onBack = onBack,
+    ) {
+        NexusInfoBanner(
+            title = strings.publishLocalOnlyTitle,
+            body = strings.publishLocalOnlyBody,
+            tone = StatusTone.INFO,
+            icon = NexusIcons.Lock,
+        )
+        if (publication.tombstoned) {
+            NexusInfoBanner(
+                title = strings.fileUnpublishedWarning,
+                body = strings.publishDetailsUnpublished,
+                tone = StatusTone.CAUTION,
+                icon = NexusIcons.Warning,
+            )
+        }
+        LocalAvailabilitySection(publication)
+        LocalActionsSection(
+            publication = publication,
+            unpublishing = unpublishing,
+            unpublishFailed = unpublishFailed,
+            onUnpublish = { showUnpublishDialog = true },
+        )
+        LocalVerificationSection(publication)
+        LocalPreviewSection(publication)
+        LocalMetadataSection(publication)
+        val description = publication.description
+        if (!description.isNullOrBlank()) {
+            LocalDescriptionSection(description)
+        }
+    }
+
+    if (showUnpublishDialog) {
+        NexusConfirmDialog(
+            title = strings.fileUnpublishDialogTitle,
+            body = strings.fileUnpublishDialogBody,
+            confirmLabel = strings.fileUnpublishDialogConfirm,
+            onConfirm = {
+                showUnpublishDialog = false
+                onUnpublish(publicationId)
+            },
+            onDismiss = { showUnpublishDialog = false },
+            demo = false,
+        )
+    }
+}
+
+@Composable
+private fun LocalAvailabilitySection(publication: LocalPublication) {
+    val strings = LocalNexusStrings.current
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        NexusSectionHeader(title = strings.fileSectionAvailability)
+        Row(horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm)) {
+            StatusBadge(
+                text = availabilityLabel(publication.availability, strings),
+                tone =
+                    if (publication.availability == io.nexus.core.api.PublicationAvailability.LOCAL) {
+                        StatusTone.INFO
+                    } else {
+                        StatusTone.NEUTRAL
+                    },
+                icon = NexusIcons.Hosted,
+            )
+            ServingBadge(serving = publication.serving)
+            if (publication.tombstoned) {
+                UnpublishedBadge()
+            }
+            NexusTag(text = strings.fileOwnedByYou)
+        }
+        Text(
+            text = availabilityDefinition(publication.availability, strings),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text =
+                if (publication.serving) {
+                    strings.publishDetailsRetained
+                } else {
+                    strings.publishNotServing
+                },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        NexusInfoBanner(
+            title = strings.publishDetailsNoSourcesTitle,
+            body = strings.publishDetailsNoSourcesBody,
+            tone = StatusTone.NEUTRAL,
+            icon = NexusIcons.Info,
+        )
+    }
+}
+
+@Composable
+private fun LocalActionsSection(
+    publication: LocalPublication,
+    unpublishing: Boolean,
+    unpublishFailed: Boolean,
+    onUnpublish: () -> Unit,
+) {
+    val strings = LocalNexusStrings.current
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        NexusSectionHeader(title = strings.fileSectionActions)
+        NexusActionRow(
+            title = strings.fileDownload,
+            subtitle = strings.fileDownloadUnavailable,
+            icon = NexusIcons.Downloads,
+            enabled = false,
+        )
+        NexusActionRow(
+            title = strings.fileHost,
+            subtitle = strings.fileHostUnavailable,
+            icon = NexusIcons.Hosted,
+            enabled = false,
+        )
+        if (!publication.tombstoned) {
+            NexusActionRow(
+                title = strings.fileUnpublish,
+                subtitle =
+                    if (unpublishing) {
+                        strings.publishPublishing
+                    } else {
+                        strings.fileUnpublishDemo
+                    },
+                icon = NexusIcons.Trash,
+                onClick = onUnpublish,
+                enabled = !unpublishing,
+            )
+        } else {
+            NexusActionRow(
+                title = strings.fileUnpublish,
+                subtitle = strings.fileAlreadyUnpublished,
+                icon = NexusIcons.Trash,
+                enabled = false,
+            )
+        }
+        if (unpublishFailed) {
+            Text(
+                text = strings.publishFailed,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        NexusSectionHeader(title = strings.fileUnpublishLimitsTitle)
+        Text(
+            text = strings.fileUnpublishLimitsBody,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = "• ${strings.fileUnpublishStopsServing}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = "• ${strings.fileUnpublishRetainsLocal}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = "• ${strings.fileUnpublishNotGlobal}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LocalVerificationSection(publication: LocalPublication) {
+    val strings = LocalNexusStrings.current
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        NexusSectionHeader(title = strings.fileSectionVerification)
+        RecordVerificationBadge(verified = publication.signatureVerified)
+        NexusKeyValue(
+            label = strings.fileSignatureStatusLabel,
+            value =
+                if (publication.signatureVerified) {
+                    strings.fileSignatureVerified
+                } else {
+                    strings.fileSignatureUnverified
+                },
+        )
+        NexusKeyValue(
+            label = strings.fileServingStatusLabel,
+            value = if (publication.serving) strings.fileServingNow else strings.fileNotServing,
+        )
+        NexusKeyValue(
+            label = strings.fileAvailabilityStatusLabel,
+            value = availabilityLabel(publication.availability, strings),
+        )
+        NexusKeyValue(
+            label = strings.publishAfterAnnounced,
+            value = if (publication.announced) strings.publishAnnouncedYes else strings.publishAnnouncedNo,
+        )
+        Text(
+            text = strings.fileVerificationSeparate,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LocalPreviewSection(publication: LocalPublication) {
+    val strings = LocalNexusStrings.current
+    val preview = publication.preview
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        NexusSectionHeader(title = strings.fileSectionPreview)
+        StatusBadge(
+            text =
+                if (preview.supported) {
+                    strings.filePreviewSupported
+                } else {
+                    strings.filePreviewUnsupported
+                },
+            tone = if (preview.supported) StatusTone.INFO else StatusTone.NEUTRAL,
+            icon = NexusIcons.File,
+        )
+        NexusKeyValue(
+            label = strings.publishDetailsPreviewKind,
+            value = corePreviewKind(preview.kind, strings),
+        )
+        Text(
+            text = corePreviewReason(preview.reason, strings),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = strings.filePreviewNoAutoExecute,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LocalMetadataSection(publication: LocalPublication) {
+    val strings = LocalNexusStrings.current
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        NexusSectionHeader(title = strings.fileSectionMetadata)
+        NexusKeyValue(label = strings.publishDetailsFile, value = publication.filename)
+        NexusKeyValue(label = strings.fileSize, value = formatByteSize(publication.sizeBytes))
+        NexusKeyValue(label = strings.fileCategory, value = categoryLabel(publication.category, strings))
+        NexusKeyValue(label = strings.fileRecordVersion, value = publication.revision.toString())
+        NexusKeyValue(
+            label = strings.fileContentId,
+            value = shortId(publication.contentId),
+            monospace = true,
+        )
+        NexusKeyValue(
+            label = strings.publishPublicationId,
+            value = shortId(publication.publicationId),
+            monospace = true,
+        )
+        if (publication.tags.isNotEmpty()) {
+            Text(
+                text = strings.fileTags,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
+            ) {
+                publication.tags.forEach { tag -> NexusTag(text = tag) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalDescriptionSection(description: String) {
+    val strings = LocalNexusStrings.current
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        NexusSectionHeader(title = strings.fileDescription)
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun corePreviewKind(
+    kind: String,
+    strings: NexusStrings,
+): String =
+    when (kind) {
+        "text" -> strings.filePreviewKindText
+        "image" -> strings.filePreviewKindImage
+        else -> strings.filePreviewKindNone
+    }
+
+private fun corePreviewReason(
+    reason: String,
+    strings: NexusStrings,
+): String =
+    when (reason) {
+        "plain_text" -> strings.filePreviewReasonPlainText
+        "raster_image" -> strings.filePreviewReasonRasterImage
+        else -> strings.filePreviewReasonUnsupported
     }
