@@ -12,6 +12,15 @@ import io.nexus.core.api.ImportSource
 import io.nexus.core.api.LibraryGateway
 import io.nexus.core.api.LibraryPage
 import io.nexus.core.api.LocalImport
+import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.PublicationAvailability
+import io.nexus.core.api.PublicationCategory
+import io.nexus.core.api.PublicationGateway
+import io.nexus.core.api.PublicationPage
+import io.nexus.core.api.PublicationPreview
+import io.nexus.core.api.PublishRequest
+import io.nexus.core.api.PublishResult
+import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.NexusAppState
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
@@ -318,6 +327,169 @@ class NexusAppControllerTest {
             assertNull(controller.importingFileName)
         }
 
+    @Test
+    fun publicationsLoadEveryPage() =
+        runBlocking {
+            val gateway =
+                FakePublicationGateway(
+                    pages =
+                        mutableListOf(
+                            PublicationPage(listOf(localPublication("a"), localPublication("b")), "p1", 3),
+                            PublicationPage(listOf(localPublication("c")), null, 3),
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), publicationGateway = gateway)
+
+            controller.refreshPublications()
+
+            assertEquals(3, controller.publications.size)
+            assertEquals(3, controller.publicationsTotal)
+            assertTrue(controller.publicationsLoaded)
+            assertNull(controller.publicationsError)
+            assertFalse(controller.publicationsLoading)
+            assertEquals(2, gateway.listCalls)
+        }
+
+    @Test
+    fun aPublicationListingFailureIsReportedWithoutThrowing() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    publicationGateway = FakePublicationGateway(failListing = true),
+                )
+
+            controller.refreshPublications()
+
+            assertEquals("publications_unavailable", controller.publicationsError)
+            assertTrue(controller.publicationsLoaded)
+            assertFalse(controller.publicationsLoading)
+            assertTrue(controller.publications.isEmpty())
+        }
+
+    @Test
+    fun publicationsWithoutAGatewayReportCoreUnavailable() =
+        runBlocking {
+            val controller = NexusAppController(InMemoryThemeStore())
+
+            controller.refreshPublications()
+
+            assertEquals("core_unavailable", controller.publicationsError)
+            assertTrue(controller.publicationsLoaded)
+        }
+
+    @Test
+    fun publishingWithoutASelectionFails() =
+        runBlocking {
+            val gateway = FakePublicationGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), publicationGateway = gateway)
+
+            val result = controller.publishSelected("Notes", "", PublicationCategory.OTHER, emptyList())
+
+            assertEquals(PublishResult.Failed("no_file_selected"), result)
+            assertEquals(0, gateway.publishCalls)
+        }
+
+    @Test
+    fun aSuccessfulPublishRefreshesBothListsAndNormalizesTags() =
+        runBlocking {
+            val gateway = FakePublicationGateway()
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    libraryGateway = FakeLibraryGateway(),
+                    publicationGateway = gateway,
+                )
+            controller.selectPublishFile(libraryItem("notes"))
+
+            val result =
+                controller.publishSelected(
+                    displayName = "Notes",
+                    description = "A note",
+                    category = PublicationCategory.DOCUMENTS,
+                    tags = listOf(" a ", "a", "b"),
+                )
+
+            assertIs<PublishResult.Published>(result)
+            assertEquals(1, gateway.publishCalls)
+            assertEquals("Notes", gateway.lastRequest?.displayName)
+            assertEquals(listOf("a", "b"), gateway.lastRequest?.tags)
+            assertNull(controller.publishSelection)
+            assertFalse(controller.publishing)
+            assertNull(controller.publishError)
+            assertEquals(result, controller.lastPublished)
+            assertEquals(1, gateway.listCalls)
+        }
+
+    @Test
+    fun aFailedPublishKeepsTheSelectionAndReportsTheError() =
+        runBlocking {
+            val gateway = FakePublicationGateway(publishResult = PublishResult.Failed("network_disabled"))
+            val controller = NexusAppController(InMemoryThemeStore(), publicationGateway = gateway)
+            controller.selectPublishFile(libraryItem("notes"))
+
+            val result = controller.publishSelected("Notes", "", PublicationCategory.OTHER, emptyList())
+
+            assertIs<PublishResult.Failed>(result)
+            assertEquals("network_disabled", controller.publishError)
+            assertEquals("notes.txt", controller.publishSelection?.displayName)
+            assertNull(controller.lastPublished)
+        }
+
+    @Test
+    fun openingAndUnpublishingAPublicationRefreshesTheDetails() =
+        runBlocking {
+            val detail = localPublication("pub-1")
+            val gateway = FakePublicationGateway(detail = detail)
+            val controller = NexusAppController(InMemoryThemeStore(), publicationGateway = gateway)
+
+            controller.openPublication("pub-1")
+            assertEquals(detail, controller.publicationDetails)
+
+            val result = controller.unpublishPublication("pub-1")
+
+            assertIs<UnpublishResult.Unpublished>(result)
+            assertEquals(1, gateway.unpublishCalls)
+            assertFalse(controller.unpublishing)
+            assertFalse(controller.unpublishFailed)
+        }
+
+    @Test
+    fun anUnknownPublicationReportsNotFound() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    publicationGateway = FakePublicationGateway(detail = null),
+                )
+
+            controller.openPublication("missing")
+
+            assertNull(controller.publicationDetails)
+            assertEquals("not_found", controller.publicationDetailsError)
+            assertFalse(controller.publicationDetailsLoading)
+        }
+
+    private fun localPublication(id: String): LocalPublication =
+        LocalPublication(
+            publicationId = id,
+            contentId = "content-$id",
+            title = "Title $id",
+            filename = "$id.txt",
+            description = null,
+            category = PublicationCategory.DOCUMENTS,
+            sizeBytes = 8,
+            tags = emptyList(),
+            revision = 1,
+            publishedAtEpochMillis = 0,
+            serving = true,
+            announced = false,
+            tombstoned = false,
+            availability = PublicationAvailability.LOCAL,
+            signatureVerified = true,
+            preview = PublicationPreview("text", true, false, "plain_text"),
+        )
+
     private fun libraryItem(name: String): LocalImport =
         LocalImport(
             contentId = "id-$name",
@@ -353,6 +525,65 @@ class NexusAppControllerTest {
         ): ImportResult {
             onProgress(ImportProgress(source.sizeBytes, source.sizeBytes))
             return importResult
+        }
+    }
+
+    private class FakePublicationGateway(
+        private val pages: MutableList<PublicationPage> = mutableListOf(PublicationPage(emptyList(), null, 0)),
+        private val publishResult: PublishResult =
+            PublishResult.Published(
+                publicationId = "pub-1",
+                contentId = "id",
+                revision = 1,
+                announced = false,
+                serving = true,
+                availability = PublicationAvailability.LOCAL,
+            ),
+        private val unpublishResult: UnpublishResult =
+            UnpublishResult.Unpublished(
+                publicationId = "pub-1",
+                tombstoneId = "pub-1:1",
+                announced = false,
+                serving = false,
+                localBytesRetained = true,
+            ),
+        private val failListing: Boolean = false,
+        private val detail: LocalPublication? = null,
+    ) : PublicationGateway {
+        var listCalls: Int = 0
+            private set
+        var publishCalls: Int = 0
+            private set
+        var unpublishCalls: Int = 0
+            private set
+        var lastRequest: PublishRequest? = null
+            private set
+
+        override suspend fun listLocal(
+            cursor: String?,
+            limit: Int,
+        ): PublicationPage {
+            listCalls++
+            if (failListing) {
+                error("publication listing failed")
+            }
+            val index = cursor?.removePrefix("p")?.toIntOrNull() ?: 0
+            return pages.getOrElse(index) {
+                PublicationPage(emptyList(), null, pages.lastOrNull()?.total ?: 0)
+            }
+        }
+
+        override suspend fun publication(publicationId: String): LocalPublication? = detail
+
+        override suspend fun publish(request: PublishRequest): PublishResult {
+            publishCalls++
+            lastRequest = request
+            return publishResult
+        }
+
+        override suspend fun unpublish(publicationId: String): UnpublishResult {
+            unpublishCalls++
+            return unpublishResult
         }
     }
 
