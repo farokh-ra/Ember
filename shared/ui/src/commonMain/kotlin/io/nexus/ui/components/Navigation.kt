@@ -50,6 +50,7 @@ private fun primaryNavItems(): List<NexusNavItem> {
     return listOf(
         NexusNavItem(AppDestination.Explore, strings.navExplore, NexusIcons.Explore),
         NexusNavItem(AppDestination.Search, strings.navSearch, NexusIcons.Search),
+        NexusNavItem(AppDestination.Library, strings.navLibrary, NexusIcons.Folder),
         NexusNavItem(AppDestination.Downloads, strings.navDownloads, NexusIcons.Downloads),
         NexusNavItem(AppDestination.HostedFiles, strings.navHosted, NexusIcons.Hosted),
         NexusNavItem(AppDestination.Settings, strings.navSettings, NexusIcons.Settings),
@@ -59,7 +60,7 @@ private fun primaryNavItems(): List<NexusNavItem> {
 /**
  * Permanent side rail for desktop-width layouts.
  *
- * The rail exposes the same five primary sections as the phone bar, plus the
+ * The rail exposes the same six primary sections as the phone bar, plus the
  * profile, network status, and a persistent demo marker.
  */
 @Composable
@@ -311,6 +312,7 @@ public fun navigationLabel(
     when (destination) {
         AppDestination.Explore -> strings.navExplore
         AppDestination.Search -> strings.navSearch
+        AppDestination.Library -> strings.navLibrary
         AppDestination.Downloads -> strings.navDownloads
         AppDestination.HostedFiles -> strings.navHosted
         AppDestination.Settings -> strings.navSettings

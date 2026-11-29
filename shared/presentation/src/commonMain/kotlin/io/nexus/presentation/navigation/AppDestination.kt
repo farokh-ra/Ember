@@ -67,6 +67,11 @@ public sealed interface AppDestination {
         override val route: String = "hosted"
     }
 
+    /** Imported local files that no publication has adopted yet. */
+    public data object Library : AppDestination {
+        override val route: String = "library"
+    }
+
     /** Local settings and honest placeholders for later stages. */
     public data object Settings : AppDestination {
         override val route: String = "settings"
@@ -85,64 +90,37 @@ public sealed interface AppDestination {
             listOf(
                 Explore,
                 Search,
+                Library,
                 Downloads,
                 HostedFiles,
                 Settings,
             )
 
+        /** Every fixed-route destination, keyed by its persisted token. */
+        private val staticRoutes: Map<String, AppDestination> =
+            listOf(
+                Welcome,
+                IdentitySetup,
+                Explore,
+                Search,
+                Profile,
+                Publish,
+                Downloads,
+                HostedFiles,
+                Library,
+                Settings,
+                NetworkStatus,
+            ).associateBy { it.route }
+
         /** Resolves a persisted route token, or null when it is unknown. */
         public fun fromRoute(route: String): AppDestination? =
-            when {
-                route == Welcome.route -> {
-                    Welcome
-                }
-
-                route == IdentitySetup.route -> {
-                    IdentitySetup
-                }
-
-                route == Explore.route -> {
-                    Explore
-                }
-
-                route == Search.route -> {
-                    Search
-                }
-
-                route == Profile.route -> {
-                    Profile
-                }
-
-                route == Publish.route -> {
-                    Publish
-                }
-
-                route == Downloads.route -> {
-                    Downloads
-                }
-
-                route == HostedFiles.route -> {
-                    HostedFiles
-                }
-
-                route == Settings.route -> {
-                    Settings
-                }
-
-                route == NetworkStatus.route -> {
-                    NetworkStatus
-                }
-
-                route.startsWith(FILE_ROUTE_PREFIX) -> {
-                    route
-                        .removePrefix(FILE_ROUTE_PREFIX)
-                        .takeIf { it.isNotBlank() && !it.contains('/') }
-                        ?.let(::FileDetails)
-                }
-
-                else -> {
-                    null
-                }
+            if (route.startsWith(FILE_ROUTE_PREFIX)) {
+                route
+                    .removePrefix(FILE_ROUTE_PREFIX)
+                    .takeIf { it.isNotBlank() && !it.contains('/') }
+                    ?.let(::FileDetails)
+            } else {
+                staticRoutes[route]
             }
     }
 }

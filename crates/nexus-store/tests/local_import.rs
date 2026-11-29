@@ -135,7 +135,89 @@ fn local_import_verifies_exact_bytes_before_promotion() {
 fn checkpoint_flushes_and_schema_is_current() {
     let root = TempRoot::new("checkpoint");
     let store = store(&root);
-    assert_eq!(store.schema_version().expect("schema"), 11);
+    assert_eq!(store.schema_version().expect("schema"), 12);
     store.checkpoint().expect("checkpoint");
-    assert_eq!(store.schema_version().expect("schema after checkpoint"), 11);
+    assert_eq!(store.schema_version().expect("schema after checkpoint"), 12);
+}
+
+#[test]
+fn local_import_metadata_lists_and_is_removed_by_adoption() {
+    let root = TempRoot::new("metadata");
+    let store = store(&root);
+    let bytes = b"library bytes";
+    let id = content_id(bytes);
+    let staged = stage(&store, "import-library.part", bytes);
+    store
+        .import_local_staged(&staged, &id, bytes.len() as u64, "import-library")
+        .expect("import staged");
+
+    store
+        .record_local_import(&id, "../../Report.pdf")
+        .expect("record display name");
+
+    let listed = store.local_imports(None, 10).expect("list imports");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].content_id, id);
+    assert_eq!(listed[0].display_name, ".._.._Report.pdf");
+    assert_eq!(listed[0].size_bytes, bytes.len() as u64);
+    assert_eq!(listed[0].state, ContentState::Verified);
+    assert!(listed[0].imported_at > 0);
+    assert_eq!(store.local_import_count().expect("count"), 1);
+
+    // The cursor is exclusive and pages past the only entry.
+    assert!(store.local_imports(Some(&id), 10).expect("next page").is_empty());
+
+    // A publication adopting the bytes removes the pending library entry.
+    store.adopt_local_import(&id, "pub-library-1").expect("adopt import");
+    assert!(store.local_imports(None, 10).expect("list after adopt").is_empty());
+    assert_eq!(store.local_import_count().expect("count after adopt"), 0);
+    assert_eq!(
+        store.content(&id).expect("content retained").state,
+        ContentState::Verified
+    );
+}
+
+#[test]
+fn local_import_without_metadata_uses_a_generic_name() {
+    let root = TempRoot::new("generic-name");
+    let store = store(&root);
+    let bytes = b"legacy import bytes";
+    let id = content_id(bytes);
+    let staged = stage(&store, "import-legacy.part", bytes);
+    store
+        .import_local_staged(&staged, &id, bytes.len() as u64, "import-legacy")
+        .expect("import staged");
+
+    let listed = store.local_imports(None, 10).expect("list imports");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].display_name, "Imported file");
+}
+
+#[test]
+fn local_import_pages_by_content_id() {
+    let root = TempRoot::new("paging");
+    let store = store(&root);
+    let mut ids = Vec::new();
+    for index in 0..3 {
+        let bytes = format!("paged bytes {index}");
+        let id = content_id(bytes.as_bytes());
+        let staged = stage(&store, &format!("import-{index}.part"), bytes.as_bytes());
+        store
+            .import_local_staged(&staged, &id, bytes.len() as u64, &format!("import-{index}"))
+            .expect("import staged");
+        store
+            .record_local_import(&id, &format!("file-{index}.bin"))
+            .expect("record name");
+        ids.push(id);
+    }
+    ids.sort();
+
+    let first = store.local_imports(None, 2).expect("first page");
+    assert_eq!(first.len(), 2);
+    assert_eq!(first[0].content_id, ids[0]);
+    assert_eq!(first[1].content_id, ids[1]);
+
+    let second = store.local_imports(Some(&first[1].content_id), 2).expect("second page");
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].content_id, ids[2]);
 }

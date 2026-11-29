@@ -5,6 +5,13 @@ import io.nexus.core.api.CoreStatus
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityGateway
 import io.nexus.core.api.IdentityStatus
+import io.nexus.core.api.ImportProgress
+import io.nexus.core.api.ImportReader
+import io.nexus.core.api.ImportResult
+import io.nexus.core.api.ImportSource
+import io.nexus.core.api.LibraryGateway
+import io.nexus.core.api.LibraryPage
+import io.nexus.core.api.LocalImport
 import io.nexus.presentation.NexusAppState
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
@@ -17,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -210,6 +218,155 @@ class NexusAppControllerTest {
 
         assertEquals(AppDestination.Explore, controller.state.destination)
         assertFalse(controller.state.demoMode)
+    }
+
+    @Test
+    fun importProgressReportsAFraction() {
+        assertEquals(0.5f, ImportProgress(512, 1_024).fraction)
+        assertEquals(0f, ImportProgress(1, 0).fraction)
+        assertEquals(1f, ImportProgress(2_048, 1_024).fraction)
+    }
+
+    @Test
+    fun theLibraryLoadsEveryPage() =
+        runBlocking {
+            val gateway =
+                FakeLibraryGateway(
+                    pages =
+                        mutableListOf(
+                            LibraryPage(listOf(libraryItem("a"), libraryItem("b")), "p1", 3),
+                            LibraryPage(listOf(libraryItem("c")), null, 3),
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), libraryGateway = gateway)
+
+            controller.refreshLibrary()
+
+            assertEquals(3, controller.libraryImports.size)
+            assertEquals(3, controller.libraryTotal)
+            assertTrue(controller.libraryLoaded)
+            assertNull(controller.libraryError)
+            assertFalse(controller.libraryLoading)
+            assertEquals(2, gateway.listCalls)
+        }
+
+    @Test
+    fun aLibraryListingFailureIsReportedWithoutThrowing() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    libraryGateway = FakeLibraryGateway(failListing = true),
+                )
+
+            controller.refreshLibrary()
+
+            assertEquals("library_unavailable", controller.libraryError)
+            assertTrue(controller.libraryLoaded)
+            assertFalse(controller.libraryLoading)
+            assertTrue(controller.libraryImports.isEmpty())
+        }
+
+    @Test
+    fun theLibraryWithoutAGatewayReportsCoreUnavailable() =
+        runBlocking {
+            val controller = NexusAppController(InMemoryThemeStore())
+
+            controller.refreshLibrary()
+
+            assertEquals("core_unavailable", controller.libraryError)
+            assertTrue(controller.libraryLoaded)
+        }
+
+    @Test
+    fun aSuccessfulImportRefreshesTheLibrary() =
+        runBlocking {
+            val gateway = FakeLibraryGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), libraryGateway = gateway)
+
+            val result = controller.importFile(FakeImportSource())
+
+            assertIs<ImportResult.Imported>(result)
+            assertFalse(controller.importFailed)
+            assertNull(controller.importingFileName)
+            assertNull(controller.importProgress)
+            assertEquals(1, gateway.listCalls)
+        }
+
+    @Test
+    fun aFailedImportSetsTheFailureFlagAndSkipsTheRefresh() =
+        runBlocking {
+            val gateway = FakeLibraryGateway(importResult = ImportResult.Failed("io_error"))
+            val controller = NexusAppController(InMemoryThemeStore(), libraryGateway = gateway)
+
+            val result = controller.importFile(FakeImportSource())
+
+            assertIs<ImportResult.Failed>(result)
+            assertTrue(controller.importFailed)
+            assertNull(controller.importingFileName)
+            assertEquals(0, gateway.listCalls)
+        }
+
+    @Test
+    fun importingWithoutAGatewayFailsInsteadOfCrashing() =
+        runBlocking {
+            val controller = NexusAppController(InMemoryThemeStore())
+
+            val result = controller.importFile(FakeImportSource())
+
+            assertEquals(ImportResult.Failed("core_unavailable"), result)
+            assertNull(controller.importingFileName)
+        }
+
+    private fun libraryItem(name: String): LocalImport =
+        LocalImport(
+            contentId = "id-$name",
+            displayName = "$name.txt",
+            sizeBytes = 4,
+            importedAtEpochMillis = 0,
+            verified = true,
+        )
+
+    private class FakeLibraryGateway(
+        private val pages: MutableList<LibraryPage> = mutableListOf(LibraryPage(emptyList(), null, 0)),
+        private val importResult: ImportResult = ImportResult.Imported("id", "notes.txt", 4, false),
+        private val failListing: Boolean = false,
+    ) : LibraryGateway {
+        var listCalls: Int = 0
+            private set
+
+        override suspend fun libraryPage(
+            cursor: String?,
+            limit: Int,
+        ): LibraryPage {
+            listCalls++
+            if (failListing) {
+                error("library listing failed")
+            }
+            val index = cursor?.removePrefix("p")?.toIntOrNull() ?: 0
+            return pages.getOrElse(index) { LibraryPage(emptyList(), null, pages.lastOrNull()?.total ?: 0) }
+        }
+
+        override suspend fun importFile(
+            source: ImportSource,
+            onProgress: (ImportProgress) -> Unit,
+        ): ImportResult {
+            onProgress(ImportProgress(source.sizeBytes, source.sizeBytes))
+            return importResult
+        }
+    }
+
+    private class FakeImportSource : ImportSource {
+        override val displayName: String = "notes.txt"
+
+        override val sizeBytes: Long = 4
+
+        override fun open(): ImportReader =
+            object : ImportReader {
+                override fun read(buffer: ByteArray): Int = 0
+
+                override fun close() = Unit
+            }
     }
 
     private class FakeIdentityGateway(

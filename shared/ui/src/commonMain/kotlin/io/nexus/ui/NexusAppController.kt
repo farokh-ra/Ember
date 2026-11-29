@@ -9,6 +9,11 @@ import io.nexus.core.api.CoreStatus
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityGateway
 import io.nexus.core.api.IdentityStatus
+import io.nexus.core.api.ImportProgress
+import io.nexus.core.api.ImportResult
+import io.nexus.core.api.ImportSource
+import io.nexus.core.api.LibraryGateway
+import io.nexus.core.api.LocalImport
 import io.nexus.presentation.NexusAppState
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
@@ -34,6 +39,7 @@ public class NexusAppController(
     initialState: NexusAppState? = null,
     public val coreStatus: StateFlow<CoreStatus> = MutableStateFlow(CoreStatus.unavailable()),
     private val identityGateway: IdentityGateway? = null,
+    private val libraryGateway: LibraryGateway? = null,
 ) {
     public var state: NexusAppState by mutableStateOf(
         initialState ?: NexusAppState.initial(themeMode = themeStore.load()),
@@ -52,6 +58,38 @@ public class NexusAppController(
 
     /** True when the last creation attempt failed; cleared on the next try. */
     public var identityCreationFailed: Boolean by mutableStateOf(false)
+        private set
+
+    /** Imported files that no publication has adopted yet. */
+    public var libraryImports: List<LocalImport> by mutableStateOf(emptyList())
+        private set
+
+    /** Total number of imports the core reported for the last listing. */
+    public var libraryTotal: Int by mutableStateOf(0)
+        private set
+
+    /** True while the library listing is being read. */
+    public var libraryLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** True once a listing attempt finished, successfully or not. */
+    public var libraryLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last listing failed, or null. */
+    public var libraryError: String? by mutableStateOf(null)
+        private set
+
+    /** Name of the file currently being imported, or null. */
+    public var importingFileName: String? by mutableStateOf(null)
+        private set
+
+    /** Progress of the import in flight, or null. */
+    public var importProgress: ImportProgress? by mutableStateOf(null)
+        private set
+
+    /** True when the last import failed; cleared on the next attempt. */
+    public var importFailed: Boolean by mutableStateOf(false)
         private set
 
     /** Pushes a screen onto the current journey. */
@@ -116,6 +154,76 @@ public class NexusAppController(
     }
 
     /**
+     * Reads every page of the local library.
+     *
+     * Only imported files that no publication has adopted are listed. The
+     * listing stays local and never contacts a peer.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun refreshLibrary() {
+        val gateway = libraryGateway
+        if (gateway == null) {
+            libraryError = "core_unavailable"
+            libraryLoaded = true
+            return
+        }
+        if (libraryLoading) {
+            return
+        }
+        libraryLoading = true
+        libraryError = null
+        try {
+            val collected = mutableListOf<LocalImport>()
+            var cursor: String? = null
+            var total = 0
+            do {
+                val page = gateway.libraryPage(cursor, LIBRARY_PAGE_SIZE)
+                collected += page.imports
+                total = page.total
+                cursor = page.nextCursor
+            } while (cursor != null && collected.size < LIBRARY_MAX_ITEMS)
+            libraryImports = collected
+            libraryTotal = maxOf(total, collected.size)
+            libraryLoaded = true
+        } catch (_: Exception) {
+            libraryError = "library_unavailable"
+            libraryLoaded = true
+        } finally {
+            libraryLoading = false
+        }
+    }
+
+    /**
+     * Streams one picked file into the managed store.
+     *
+     * The bytes stay on this device: nothing is published, announced, or
+     * served. A successful import refreshes the library listing.
+     */
+    public suspend fun importFile(source: ImportSource): ImportResult {
+        val gateway = libraryGateway
+        if (gateway == null || importingFileName != null) {
+            return ImportResult.Failed(
+                if (gateway == null) "core_unavailable" else "import_in_progress",
+            )
+        }
+        importingFileName = source.displayName
+        importProgress = ImportProgress(bytesWritten = 0L, totalBytes = source.sizeBytes)
+        importFailed = false
+        return try {
+            val result = gateway.importFile(source) { progress -> importProgress = progress }
+            if (result is ImportResult.Imported) {
+                refreshLibrary()
+            } else {
+                importFailed = true
+            }
+            result
+        } finally {
+            importingFileName = null
+            importProgress = null
+        }
+    }
+
+    /**
      * Advances a first-launch shell that already has a real identity.
      *
      * The screen only moves once, when identity availability changes, so a
@@ -150,6 +258,11 @@ public class NexusAppController(
 
     /** Platform-saveable navigation and preference tokens. */
     public fun snapshotTokens(): List<String> = state.toPersistenceTokens()
+
+    private companion object {
+        const val LIBRARY_PAGE_SIZE: Int = 50
+        const val LIBRARY_MAX_ITEMS: Int = 500
+    }
 }
 
 /** Remembers a controller for shells that do not need platform restoration. */

@@ -31,6 +31,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import io.nexus.core.api.IdentityCreationResult
+import io.nexus.core.api.ImportPicker
+import io.nexus.core.api.ImportResult
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.demo.DemoCatalog
@@ -49,6 +51,7 @@ import io.nexus.ui.screens.ExploreScreen
 import io.nexus.ui.screens.FileDetailsScreen
 import io.nexus.ui.screens.HostedFilesScreen
 import io.nexus.ui.screens.IdentitySetupScreen
+import io.nexus.ui.screens.LibraryScreen
 import io.nexus.ui.screens.NetworkStatusScreen
 import io.nexus.ui.screens.ProfileScreen
 import io.nexus.ui.screens.PublishScreen
@@ -71,6 +74,7 @@ import kotlinx.coroutines.launch
 public fun NexusApp(
     controller: NexusAppController,
     modifier: Modifier = Modifier,
+    importPicker: ImportPicker? = null,
 ) {
     val darkTheme = controller.state.themeMode.isDark(isSystemInDarkTheme())
     val coreStatus by controller.coreStatus.collectAsState()
@@ -80,12 +84,22 @@ public fun NexusApp(
         controller.syncIdentityDestination()
     }
 
+    LaunchedEffect(coreStatus.isReady) {
+        if (coreStatus.isReady) {
+            controller.refreshLibrary()
+        }
+    }
+
     NexusTheme(darkTheme = darkTheme) {
         CompositionLocalProvider(
             LocalCoreStatus provides coreStatus,
             LocalIdentityStatus provides identityStatus,
         ) {
-            NexusAppFrame(controller = controller, modifier = modifier)
+            NexusAppFrame(
+                controller = controller,
+                importPicker = importPicker,
+                modifier = modifier,
+            )
         }
     }
 }
@@ -103,6 +117,7 @@ public fun NexusApp(
 @Composable
 private fun NexusAppFrame(
     controller: NexusAppController,
+    importPicker: ImportPicker?,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalNexusStrings.current
@@ -154,6 +169,7 @@ private fun NexusAppFrame(
                     ) {
                         NexusScreenHost(
                             controller = controller,
+                            importPicker = importPicker,
                             onShowMessage = showMessage,
                         )
                     }
@@ -172,6 +188,7 @@ private fun NexusAppFrame(
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     NexusScreenHost(
                         controller = controller,
+                        importPicker = importPicker,
                         onShowMessage = showMessage,
                     )
                 }
@@ -209,9 +226,17 @@ private fun compactTitle(
         }
     }
 
+/**
+ * Routes the current destination to its screen.
+ *
+ * Every branch is one product destination, so the router's complexity grows
+ * with the product rather than with nested logic.
+ */
+@Suppress("CyclomaticComplexMethod")
 @Composable
 private fun NexusScreenHost(
     controller: NexusAppController,
+    importPicker: ImportPicker?,
     onShowMessage: (String) -> Unit,
 ) {
     val state = controller.state
@@ -298,6 +323,14 @@ private fun NexusScreenHost(
             PublishScreen(onBack = controller::back)
         }
 
+        AppDestination.Library -> {
+            LibraryDestination(
+                controller = controller,
+                importPicker = importPicker,
+                onShowMessage = onShowMessage,
+            )
+        }
+
         AppDestination.Downloads -> {
             DownloadsScreen(
                 scenario = scenario,
@@ -337,4 +370,57 @@ private fun NexusScreenHost(
             )
         }
     }
+}
+
+/**
+ * Library destination: real imported files plus the platform picker.
+ *
+ * Importing never publishes or shares; the message only reports what the local
+ * core did with the bytes.
+ */
+@Composable
+private fun LibraryDestination(
+    controller: NexusAppController,
+    importPicker: ImportPicker?,
+    onShowMessage: (String) -> Unit,
+) {
+    val strings = LocalNexusStrings.current
+    val scope = rememberCoroutineScope()
+    LibraryScreen(
+        imports = controller.libraryImports,
+        total = controller.libraryTotal,
+        loading = controller.libraryLoading,
+        loaded = controller.libraryLoaded,
+        error = controller.libraryError,
+        importingFileName = controller.importingFileName,
+        progress = controller.importProgress,
+        importFailed = controller.importFailed,
+        coreReady = LocalCoreStatus.current.isReady,
+        onImport = {
+            scope.launch {
+                val picker = importPicker
+                if (picker == null) {
+                    onShowMessage(strings.libraryImportUnavailable)
+                    return@launch
+                }
+                val source = picker.pick() ?: return@launch
+                when (val result = controller.importFile(source)) {
+                    is ImportResult.Imported -> {
+                        onShowMessage(
+                            if (result.alreadyPresent) {
+                                strings.libraryImportDuplicate(result.displayName)
+                            } else {
+                                strings.libraryImportDone(result.displayName)
+                            },
+                        )
+                    }
+
+                    is ImportResult.Failed -> {
+                        onShowMessage(strings.libraryImportFailed)
+                    }
+                }
+            }
+        },
+        onRetry = { scope.launch { controller.refreshLibrary() } },
+    )
 }

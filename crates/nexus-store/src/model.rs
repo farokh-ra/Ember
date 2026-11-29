@@ -132,6 +132,22 @@ pub struct ContentReference {
     pub created_at: u64,
 }
 
+/// One locally imported file that has not been adopted by a publication,
+/// replica, or download yet.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LocalImportRecord {
+    /// SHA-256 content ID as lowercase hexadecimal.
+    pub content_id: String,
+    /// Sanitized display name supplied by the user at import time.
+    pub display_name: String,
+    /// Verified blob size in bytes.
+    pub size_bytes: u64,
+    /// Import time in seconds since the Unix epoch.
+    pub imported_at: u64,
+    /// Current verification state of the blob.
+    pub state: ContentState,
+}
+
 /// Outcome of releasing a content reference.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReleaseOutcome {

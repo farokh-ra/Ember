@@ -1,6 +1,6 @@
-# UI and Core Integration: Slice 0 and Slice 1 Evidence
+# UI and Core Integration: Slices 0-2 Evidence
 
-**Status:** slices 0 and 1 complete on `feat/21-core-integration`; slices 2-9
+**Status:** slices 0-2 complete on `feat/21-core-integration`; slices 3-9
 not started
 **Branch:** `feat/21-core-integration`, PR targets `main`
 **Last updated:** 2026-11-29
@@ -15,7 +15,7 @@ the Rust core: the screens rendered demo data and the shells never created a
 |---|---|---|
 | 0 | Core facade, lifecycle, and sealed local secret in both shells | Complete |
 | 1 | Real identity creation and onboarding | Complete |
-| 2 | File import and library list | Not started |
+| 2 | File import and library list | Complete |
 | 3 | Publish and file details | Not started |
 | 4 | Explore from real published records | Not started |
 | 5 | Download start, pause, resume, cancel, and progress | Not started |
@@ -80,25 +80,62 @@ Behaviour:
 - Demo screens keep their labels, and the global banner now says that identity
   and core lifecycle are real while the other screens still use sample data.
 
-## 4. Verification
+## 4. Slice 2: file import and library
+
+| Change | Location |
+|---|---|
+| `store.list_imports` (0x0405) handler and import summary fields | `crates/nexus-core/src/engine.rs` |
+| Pending-import metadata table (schema version 12) | `crates/nexus-store/migrations/0012_local_import_metadata.sql` |
+| Record, page, count, and adoption cleanup for local imports | `crates/nexus-store/src/store.rs`, `model.rs`, `lib.rs` |
+| Typed library, import source, reader, picker, and gateway contract | `shared/core-api/.../Library.kt` |
+| Core-host listing and 1 MiB chunked streaming import | `shared/core-client/.../CoreHost.kt` |
+| Library state, paging, and import progress in the controller | `shared/ui/.../NexusAppController.kt` |
+| Real library screen and byte formatting | `shared/ui/.../screens/LibraryScreen.kt`, `components/Formatting.kt` |
+| Library destination and primary navigation entry | `shared/presentation/.../AppDestination.kt`, `shared/ui/.../components/Navigation.kt` |
+| Desktop file chooser and path-backed import source | `apps/desktopApp/.../DesktopImportPicker.kt` |
+| Android Storage Access Framework picker and content-URI source | `apps/androidApp/.../AndroidImportPicker.kt` |
+| Both shells pass the library gateway and picker | `apps/desktopApp/.../Main.kt`, `apps/androidApp/.../MainActivity.kt` |
+
+Behaviour:
+
+- The Library screen lists only files this device imported and no publication
+  has adopted. Bytes stream through `import_begin`/`import_write`/`import_finish`
+  in at most 1 MiB chunks; the core receives bytes, never a path or content URI.
+- Each row shows the sanitized display name, verified byte size, a shortened
+  content ID, a "Not published" tag, and the local blob verification state.
+- Importing is local only. The screen states that nothing is published, served,
+  or announced, and the import result message reports only what the local core
+  did. Duplicate bytes keep one entry and are reported as already present.
+- Re-importing the same bytes updates the display name without creating a second
+  row. A failed import aborts the stream, keeps the library unchanged, and shows
+  an inline error.
+- The library loads when the core becomes ready, pages at 50 items up to 500, and
+  offers retry when listing fails. With no core it shows an unavailable notice
+  instead of sample files.
+- Desktop uses a native `FileDialog`; Android uses `OpenDocument` and resolves
+  name and size from `OpenableColumns`. Both cancel cleanly without touching the
+  core.
+
+## 5. Verification
 
 Local gate on 2026-11-29:
 
 | Check | Result |
 |---|---|
 | `.\scripts\build.ps1 -WithDependencyScan` | Passed |
-| Rust tests | 387 passed, 0 failed |
+| Rust tests | 397 passed, 0 failed |
 | `cargo fmt`, `cargo clippy -D warnings`, `cargo deny`, `cargo audit` | Passed |
 | Native builds | Windows x64 DLL, Android arm64-v8a and x86_64 `.so`; 19 required exports present |
 | `spotlessCheck` and `detekt` | Passed |
 | `:apps:androidApp:assembleDebug` | Passed |
 | `:apps:desktopApp:createDistributable` | Passed |
-| New Rust tests | `identity_rpc` 7 tests: absent, create with draft, create without name, duplicate conflict, wrong-typed name, restart, locked secret |
-| New Kotlin tests | `CoreHostTest` 9 tests (4 identity); controller 15 tests (2 identity) |
+| New Rust tests | `identity_rpc` 7 tests; `library_rpc` 7 tests (list, paging, bad limit/cursor, missing params, adoption); store `local_import` 7 tests |
+| Kotlin JVM tests | 104 passed, 0 failed across `core-client`, `ui`, and `presentation` |
+| New Kotlin tests | `CoreHostTest` 13 tests (4 library/import); controller 22 tests (6 library/import); `FormattingTest` 3 tests |
 | CycloneDX SBOM | 1,133 components (no dependency changes) |
-| Repository hygiene | Passed (389 files scanned) |
+| Repository hygiene | Passed (397 files scanned) |
 
-## 5. Not verified
+## 6. Not verified
 
 - No packaged desktop or Android run created a real identity in this slice. The
   DPAPI and Android Keystore paths compile but were not exercised at runtime.
@@ -108,8 +145,16 @@ Local gate on 2026-11-29:
 - Identity backup, restore, reset, and profile editing are not implemented.
 - The identity status label reports only local availability. It does not imply
   that any network, publication, or transfer feature works.
+- No packaged desktop or Android run imported a real file in this slice. The
+  `FileDialog` and `OpenDocument` pickers compile but were not exercised at
+  runtime, and no Android device or emulator was used.
+- The library does not test multi-gigabyte files, very large page counts, disk
+  exhaustion during import, or files changing size while they are streamed.
+- Publishing, Explore, downloads, hosting, search, and network status still use
+  demo data and remain labelled as samples.
 
-## 6. Next slice
+## 7. Next slice
 
-Slice 2 adds file import and a real library list over the core store, keeping
-the sample catalogue only on screens that have no live data source yet.
+Slice 3 adds publishing and real file details for imported content, replacing
+the publish screen's demo data while keeping downloads, Explore, and search
+labelled until their own slices land.

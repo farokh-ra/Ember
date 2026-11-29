@@ -3,6 +3,10 @@ package io.nexus.core.client
 import io.nexus.core.api.CoreAvailability
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityStatus
+import io.nexus.core.api.ImportProgress
+import io.nexus.core.api.ImportReader
+import io.nexus.core.api.ImportResult
+import io.nexus.core.api.ImportSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class CoreHostTest {
@@ -209,6 +214,142 @@ class CoreHostTest {
             }
         }
 
+    @Test
+    fun theLibraryDecodesImportedFiles() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val entry =
+                CborValue.textMap(
+                    "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                    "display_name" to CborValue.Text("Report.pdf"),
+                    "size_bytes" to CborValue.Unsigned(1_024u),
+                    "imported_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                    "verified" to CborValue.Bool(true),
+                )
+            val bridge =
+                FakeBridge(events = listOf(coreStateEvent("ready")), libraryEntries = listOf(entry))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val page = host.libraryPage()
+
+                assertEquals(1, page.imports.size)
+                assertEquals(LIBRARY_CONTENT_ID, page.imports[0].contentId)
+                assertEquals("Report.pdf", page.imports[0].displayName)
+                assertEquals(1_024L, page.imports[0].sizeBytes)
+                assertEquals(1_700_000_000_000L, page.imports[0].importedAtEpochMillis)
+                assertTrue(page.imports[0].verified)
+                assertEquals(null, page.nextCursor)
+                assertEquals(1, page.total)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun importingAFileStreamsBytesAndReturnsTheSummary() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+                var progress: ImportProgress? = null
+
+                val result =
+                    host.importFile(ByteImportSource("notes.txt", "12345678".encodeToByteArray())) {
+                        progress =
+                            it
+                    }
+
+                val imported = assertIs<ImportResult.Imported>(result)
+                assertEquals("notes.txt", imported.displayName)
+                assertEquals(LIBRARY_CONTENT_ID, imported.contentId)
+                assertEquals(8L, imported.sizeBytes)
+                assertFalse(imported.alreadyPresent)
+                assertEquals(8L, bridge.bytesWritten)
+                assertEquals("notes.txt", bridge.importedDisplayName)
+                assertEquals(8L, progress?.bytesWritten)
+                assertEquals(1f, progress?.fraction)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun importingWithoutACoreFailsInsteadOfCrashing() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                val result = host.importFile(ByteImportSource("notes.txt", "1234".encodeToByteArray()))
+
+                assertEquals(ImportResult.Failed("core_unavailable"), result)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun importingAFileWithUnknownSizeIsRejected() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")))
+            val host =
+                CoreHost(
+                    bridgeFactory = { bridge },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                host.start()
+                val result = host.importFile(ByteImportSource("empty.bin", ByteArray(0)))
+
+                assertEquals(ImportResult.Failed("file_size_unknown"), result)
+                assertEquals(0L, bridge.bytesWritten)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    private class ByteImportSource(
+        override val displayName: String,
+        private val bytes: ByteArray,
+    ) : ImportSource {
+        override val sizeBytes: Long = bytes.size.toLong()
+
+        override fun open(): ImportReader =
+            object : ImportReader {
+                private var position = 0
+
+                override fun read(buffer: ByteArray): Int {
+                    if (position >= bytes.size) {
+                        return 0
+                    }
+                    val count = minOf(buffer.size, bytes.size - position)
+                    bytes.copyInto(buffer, 0, position, position + count)
+                    position += count
+                    return count
+                }
+
+                override fun close() = Unit
+            }
+    }
+
     private class FakeSecretStore : LocalSecretStore {
         override fun loadOrCreate(): ByteArray = ByteArray(32) { 7 }
     }
@@ -217,11 +358,20 @@ class CoreHostTest {
         private val events: List<ByteArray> = emptyList(),
         override val abiVersion: Int = NativeCoreClient.ABI_VERSION,
         private val failCreate: Boolean = false,
+        private val libraryEntries: List<CborValue> = emptyList(),
     ) : NativeBridge {
         override val version: String = "0.1.0-test"
 
         @Volatile
         var destroyed: Boolean = false
+
+        @Volatile
+        var bytesWritten: Long = 0L
+            private set
+
+        @Volatile
+        var importedDisplayName: String? = null
+            private set
 
         @Volatile
         private var created: Boolean = false
@@ -267,36 +417,7 @@ class CoreHostTest {
                     ),
                 )
             }
-            val result =
-                when (methodId) {
-                    CoreHost.IDENTITY_STATUS_METHOD_ID -> {
-                        if (created) {
-                            CborValue.textMap(
-                                "state" to CborValue.Text("ready"),
-                                "identity_id" to CborValue.Text(IDENTITY_ID),
-                                "key_format_version" to CborValue.Unsigned(1u),
-                            )
-                        } else {
-                            CborValue.textMap("state" to CborValue.Text("absent"))
-                        }
-                    }
-
-                    CoreHost.IDENTITY_CREATE_METHOD_ID -> {
-                        created = true
-                        CborValue.textMap(
-                            "state" to CborValue.Text("ready"),
-                            "identity_id" to CborValue.Text(IDENTITY_ID),
-                            "created_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
-                            "key_format_version" to CborValue.Unsigned(1u),
-                            "backup_warning" to CborValue.Bool(true),
-                            "profile_saved" to CborValue.Bool(true),
-                        )
-                    }
-
-                    else -> {
-                        CborValue.textMap("protocol_version" to CborValue.Text("1.0"))
-                    }
-                }
+            val result = resultFor(methodId)
             return NativeBytesResult(
                 NativeStatus.OK,
                 encodeCbor(
@@ -308,6 +429,45 @@ class CoreHostTest {
                 ),
             )
         }
+
+        private fun resultFor(methodId: Int): CborValue =
+            when (methodId) {
+                CoreHost.IDENTITY_STATUS_METHOD_ID -> {
+                    if (created) {
+                        CborValue.textMap(
+                            "state" to CborValue.Text("ready"),
+                            "identity_id" to CborValue.Text(IDENTITY_ID),
+                            "key_format_version" to CborValue.Unsigned(1u),
+                        )
+                    } else {
+                        CborValue.textMap("state" to CborValue.Text("absent"))
+                    }
+                }
+
+                CoreHost.IDENTITY_CREATE_METHOD_ID -> {
+                    created = true
+                    CborValue.textMap(
+                        "state" to CborValue.Text("ready"),
+                        "identity_id" to CborValue.Text(IDENTITY_ID),
+                        "created_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                        "key_format_version" to CborValue.Unsigned(1u),
+                        "backup_warning" to CborValue.Bool(true),
+                        "profile_saved" to CborValue.Bool(true),
+                    )
+                }
+
+                CoreHost.LIBRARY_LIST_METHOD_ID -> {
+                    CborValue.textMap(
+                        "imports" to CborValue.Array(libraryEntries),
+                        "next_cursor" to CborValue.Null,
+                        "total" to CborValue.Unsigned(libraryEntries.size.toULong()),
+                    )
+                }
+
+                else -> {
+                    CborValue.textMap("protocol_version" to CborValue.Text("1.0"))
+                }
+            }
 
         override fun nextEvent(
             handle: Long,
@@ -326,18 +486,38 @@ class CoreHostTest {
             handle: Long,
             displayName: ByteArray,
             expectedSize: Long,
-        ): NativeHandleResult = NativeHandleResult(NativeStatus.OK, 1)
+        ): NativeHandleResult {
+            importedDisplayName = displayName.decodeToString()
+            return NativeHandleResult(NativeStatus.OK, 1)
+        }
 
         override fun importWrite(
             handle: Long,
             importId: Long,
             data: ByteArray,
-        ): NativeStatus = NativeStatus.OK
+        ): NativeStatus {
+            bytesWritten += data.size.toLong()
+            return NativeStatus.OK
+        }
 
         override fun importFinish(
             handle: Long,
             importId: Long,
-        ): NativeBytesResult = NativeBytesResult(NativeStatus.OK)
+        ): NativeBytesResult =
+            NativeBytesResult(
+                NativeStatus.OK,
+                encodeCbor(
+                    CborValue.textMap(
+                        "content_id" to CborValue.Text(CONTENT_ID),
+                        "size" to CborValue.Unsigned(bytesWritten.toULong()),
+                        "manifest_root" to CborValue.Text("manifest-root"),
+                        "chunk_size" to CborValue.Unsigned(4u),
+                        "display_name" to CborValue.Text(importedDisplayName.orEmpty()),
+                        "already_present" to CborValue.Bool(false),
+                    ),
+                    CborLimits.Default,
+                ),
+            )
 
         override fun importAbort(
             handle: Long,
@@ -363,10 +543,15 @@ class CoreHostTest {
         private companion object {
             private const val HANDLE: Long = 42
             private const val IDENTITY_ID: String = "nx1testidentity"
+            private const val CONTENT_ID: String =
+                "21eb3e82000000000000000000000000000000000000000000000000000088ac7"
         }
     }
 
     private companion object {
+        private const val LIBRARY_CONTENT_ID: String =
+            "21eb3e82000000000000000000000000000000000000000000000000000088ac7"
+
         private fun coreStateEvent(state: String): ByteArray =
             encodeCbor(
                 CborValue.textMap(
