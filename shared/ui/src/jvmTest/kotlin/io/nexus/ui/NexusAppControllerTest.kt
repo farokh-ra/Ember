@@ -2,6 +2,14 @@ package io.nexus.ui
 
 import io.nexus.core.api.CoreAvailability
 import io.nexus.core.api.CoreStatus
+import io.nexus.core.api.DownloadEvent
+import io.nexus.core.api.DownloadGateway
+import io.nexus.core.api.DownloadPage
+import io.nexus.core.api.DownloadRecord
+import io.nexus.core.api.DownloadResult
+import io.nexus.core.api.DownloadSafety
+import io.nexus.core.api.DownloadSafetyCategory
+import io.nexus.core.api.DownloadState
 import io.nexus.core.api.ExploreCategoryCount
 import io.nexus.core.api.ExploreCoverage
 import io.nexus.core.api.ExploreGateway
@@ -34,8 +42,10 @@ import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.ThemeMode
 import io.nexus.presentation.navigation.AppDestination
 import io.nexus.ui.theme.InMemoryThemeStore
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -556,6 +566,142 @@ class NexusAppControllerTest {
             assertFalse(controller.publicationDetailsLoading)
         }
 
+    @Test
+    fun downloadsLoadEveryPageAndExposeProgress() =
+        runBlocking {
+            val gateway =
+                FakeDownloadGateway(
+                    pages =
+                        mutableListOf(
+                            DownloadPage(listOf(downloadRecord("a", 1_024)), "p1"),
+                            DownloadPage(listOf(downloadRecord("b", 1_024)), null),
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), downloadGateway = gateway)
+
+            controller.refreshDownloads()
+
+            assertEquals(2, controller.downloads.size)
+            assertEquals(0.25f, controller.downloads.first().progress)
+            assertTrue(controller.downloadsLoaded)
+            assertNull(controller.downloadsError)
+            assertFalse(controller.downloadsLoading)
+            assertEquals(2, gateway.listCalls)
+        }
+
+    @Test
+    fun aDownloadListingFailureIsReportedWithoutThrowing() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    downloadGateway = FakeDownloadGateway(failList = true),
+                )
+
+            controller.refreshDownloads()
+
+            assertEquals("downloads_unavailable", controller.downloadsError)
+            assertTrue(controller.downloadsLoaded)
+            assertFalse(controller.downloadsLoading)
+        }
+
+    @Test
+    fun downloadsWithoutAGatewayReportCoreUnavailable() =
+        runBlocking {
+            val controller = NexusAppController(InMemoryThemeStore())
+
+            controller.refreshDownloads()
+
+            assertEquals("core_unavailable", controller.downloadsError)
+            assertTrue(controller.downloadsLoaded)
+        }
+
+    @Test
+    fun aRefusedDownloadCommandKeepsTheRowsAndReportsTheReason() =
+        runBlocking {
+            val gateway =
+                FakeDownloadGateway(
+                    pages = mutableListOf(DownloadPage(listOf(downloadRecord("a", 512)), null)),
+                    commandResult = DownloadResult.Failed("network_unavailable"),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), downloadGateway = gateway)
+            controller.refreshDownloads()
+
+            val result = controller.resumeDownload("dl-a")
+
+            assertEquals(DownloadResult.Failed("network_unavailable"), result)
+            assertEquals("network_unavailable", controller.downloadCommandError)
+            assertEquals(1, controller.downloads.size)
+            assertFalse(controller.downloadCommandRunning)
+        }
+
+    @Test
+    fun progressEventsAdvanceRowsWithoutGoingBackwards() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    downloadGateway = FakeDownloadGateway(),
+                )
+            controller.applyDownloadEvent(
+                DownloadEvent.Started(
+                    downloadId = "dl-a",
+                    contentId = "content-a",
+                    totalBytes = 4_096,
+                    totalChunks = 16,
+                    sourcePeer = "peer-1",
+                    sources = listOf("peer-1"),
+                    publicationId = null,
+                    displayName = "a.bin",
+                    safety = downloadSafety(),
+                ),
+            )
+
+            controller.applyDownloadEvent(
+                DownloadEvent.Progress("dl-a", 2_048, 4_096, 65_536, 8, 16, "peer-1"),
+            )
+            controller.applyDownloadEvent(
+                DownloadEvent.Progress("dl-a", 1_024, 4_096, 65_536, 4, 16, "peer-1"),
+            )
+
+            val record = controller.downloads.single()
+            assertEquals(2_048L, record.verifiedBytes)
+            assertEquals(DownloadState.DOWNLOADING, record.state)
+            assertEquals(0.5f, record.progress)
+        }
+
+    @Test
+    fun aCompletedEventRemovesTheRowAndRefreshesTheLibrary() =
+        runBlocking {
+            val library = FakeLibraryGateway(pages = mutableListOf(LibraryPage(emptyList(), null, 0)))
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    libraryGateway = library,
+                    downloadGateway = FakeDownloadGateway(),
+                )
+            controller.applyDownloadEvent(
+                DownloadEvent.Started(
+                    downloadId = "dl-a",
+                    contentId = "content-a",
+                    totalBytes = 4_096,
+                    totalChunks = 16,
+                    sourcePeer = "peer-1",
+                    sources = listOf("peer-1"),
+                    publicationId = null,
+                    displayName = "a.bin",
+                    safety = downloadSafety(),
+                ),
+            )
+
+            controller.applyDownloadEvent(
+                DownloadEvent.Completed("dl-a", "content-a", 4_096, "a.bin", downloadSafety()),
+            )
+
+            assertTrue(controller.downloads.isEmpty())
+            assertEquals(1, library.listCalls)
+        }
+
     private fun localPublication(id: String): LocalPublication =
         LocalPublication(
             publicationId = id,
@@ -705,6 +851,71 @@ class NexusAppControllerTest {
         }
     }
 
+    private class FakeDownloadGateway(
+        private val pages: MutableList<DownloadPage> = mutableListOf(DownloadPage(emptyList(), null)),
+        private val commandResult: DownloadResult = DownloadResult.Done("dl-a"),
+        private val failList: Boolean = false,
+    ) : DownloadGateway {
+        override val events: Flow<DownloadEvent> = emptyFlow()
+
+        var listCalls: Int = 0
+            private set
+
+        var lastCommand: String? = null
+            private set
+
+        override suspend fun list(
+            state: DownloadState?,
+            cursor: String?,
+            limit: Int,
+        ): DownloadPage {
+            listCalls++
+            if (failList) {
+                error("download listing failed")
+            }
+            val index = cursor?.removePrefix("p")?.toIntOrNull() ?: 0
+            return pages.getOrElse(index) { pages.last() }
+        }
+
+        override suspend fun start(
+            publicationId: String?,
+            contentId: String?,
+            sources: List<String>,
+            downloadId: String?,
+        ): DownloadResult {
+            lastCommand = "start"
+            return commandResult
+        }
+
+        override suspend fun resume(
+            downloadId: String,
+            publicationId: String?,
+            contentId: String?,
+            sources: List<String>,
+        ): DownloadResult {
+            lastCommand = "resume"
+            return commandResult
+        }
+
+        override suspend fun pause(downloadId: String): DownloadResult {
+            lastCommand = "pause"
+            return commandResult
+        }
+
+        override suspend fun cancel(
+            downloadId: String,
+            keepPartial: Boolean,
+        ): DownloadResult {
+            lastCommand = "cancel"
+            return commandResult
+        }
+
+        override suspend fun remove(downloadId: String): DownloadResult {
+            lastCommand = "remove"
+            return commandResult
+        }
+    }
+
     private class FakeImportSource : ImportSource {
         override val displayName: String = "notes.txt"
 
@@ -738,6 +949,31 @@ class NexusAppControllerTest {
             }
     }
 }
+
+private fun downloadSafety(): DownloadSafety =
+    DownloadSafety(
+        category = DownloadSafetyCategory.DOCUMENT,
+        warn = false,
+        message = "Documents open in the system viewer.",
+    )
+
+private fun downloadRecord(
+    name: String,
+    verifiedBytes: Long,
+): DownloadRecord =
+    DownloadRecord(
+        downloadId = "dl-$name",
+        contentId = "content-$name",
+        displayName = "$name.bin",
+        expectedSize = 4_096,
+        verifiedBytes = verifiedBytes,
+        state = DownloadState.DOWNLOADING,
+        sourcePeer = "peer-1",
+        lastError = null,
+        createdAtEpochSeconds = 0,
+        updatedAtEpochSeconds = 0,
+        safety = downloadSafety(),
+    )
 
 private fun exploreItem(name: String): ExploreItem =
     ExploreItem(

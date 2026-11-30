@@ -1,6 +1,10 @@
 package io.nexus.core.client
 
 import io.nexus.core.api.CoreAvailability
+import io.nexus.core.api.DownloadEvent
+import io.nexus.core.api.DownloadResult
+import io.nexus.core.api.DownloadSafetyCategory
+import io.nexus.core.api.DownloadState
 import io.nexus.core.api.ExploreMode
 import io.nexus.core.api.ExploreSource
 import io.nexus.core.api.IdentityCreationResult
@@ -15,11 +19,14 @@ import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.UnpublishResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -30,6 +37,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class CoreHostTest {
     private val config = NativeConfig(dataRoot = "/tmp/ember-core-host-test", appVersion = "0.1.0-test")
 
@@ -365,6 +373,175 @@ class CoreHostTest {
         }
 
     @Test
+    fun downloadListDecodesStoredRowsAndCursor() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    downloadPage =
+                        CborValue.textMap(
+                            "items" to CborValue.Array(listOf(downloadRecord())),
+                            "next_cursor" to CborValue.Unsigned(50u),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val page = host.list(state = DownloadState.PAUSED, limit = 50)
+
+                assertEquals("50", page.nextCursor)
+                val record = page.items.single()
+                assertEquals(DOWNLOAD_ID, record.downloadId)
+                assertEquals(LIBRARY_CONTENT_ID, record.contentId)
+                assertEquals("garden.pdf", record.displayName)
+                assertEquals(4_096L, record.expectedSize)
+                assertEquals(1_024L, record.verifiedBytes)
+                assertEquals(0.25f, record.progress)
+                assertEquals(DownloadState.PAUSED, record.state)
+                assertEquals("peer-1", record.sourcePeer)
+                assertEquals(DownloadSafetyCategory.DOCUMENT, record.safety.category)
+                assertFalse(record.safety.warn)
+                assertFalse(record.safety.autoExecute)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun downloadListRejectsPagesLargerThanTheCoreAccepts() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                assertFailsWith<IllegalArgumentException> {
+                    host.list(limit = CoreHost.MAX_DOWNLOAD_LIMIT + 1)
+                }
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun downloadCommandsReturnTypedResults() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    downloadCommandResponse = downloadRecord(),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val started = host.start(contentId = LIBRARY_CONTENT_ID, sources = listOf("peer-1"))
+
+                val done = assertIs<DownloadResult.Done>(started)
+                assertEquals(DOWNLOAD_ID, done.downloadId)
+                assertEquals(DownloadState.PAUSED, done.record?.state)
+                assertIs<DownloadResult.Done>(host.pause(DOWNLOAD_ID))
+                assertIs<DownloadResult.Done>(host.resume(DOWNLOAD_ID))
+                assertIs<DownloadResult.Done>(host.cancel(DOWNLOAD_ID, keepPartial = true))
+                assertIs<DownloadResult.Done>(host.remove(DOWNLOAD_ID))
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun aRefusedDownloadCommandKeepsItsReasonCode() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    downloadCommandError =
+                        CborValue.textMap(
+                            "code" to CborValue.Text("network_unavailable"),
+                            "message" to CborValue.Text("Networking is disabled."),
+                            "retryable" to CborValue.Bool(true),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val result = host.start(contentId = LIBRARY_CONTENT_ID, sources = listOf("peer-1"))
+
+                assertEquals(DownloadResult.Failed("network_unavailable"), result)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun downloadProgressEventsAreCollected() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready"), downloadProgressEvent()))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            val received = CompletableDeferred<DownloadEvent>()
+            val collector =
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    host.events.first { it is DownloadEvent.Progress }.let { received.complete(it) }
+                }
+            try {
+                host.start()
+
+                val event = assertIs<DownloadEvent.Progress>(withTimeout(5_000) { received.await() })
+                assertEquals(DOWNLOAD_ID, event.downloadId)
+                assertEquals(2_048L, event.verifiedBytes)
+                assertEquals(4_096L, event.totalBytes)
+                assertEquals(8, event.verifiedChunks)
+                assertEquals(16, event.totalChunks)
+            } finally {
+                collector.cancel()
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun downloadRequestsWithoutACoreFailCleanly() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                assertEquals(
+                    DownloadResult.Failed("core_unavailable"),
+                    host.start(contentId = LIBRARY_CONTENT_ID),
+                )
+                assertFailsWith<IllegalStateException> { host.list() }
+                Unit
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
     fun aStoredPublicationDecodesItsDescription() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -635,6 +812,9 @@ class CoreHostTest {
         private val publicationEntries: List<CborValue> = emptyList(),
         private val publicationDetail: CborValue? = null,
         private val explorePage: CborValue? = null,
+        private val downloadPage: CborValue? = null,
+        private val downloadCommandResponse: CborValue? = null,
+        private val downloadCommandError: CborValue? = null,
     ) : NativeBridge {
         override val version: String = "0.1.0-test"
 
@@ -671,6 +851,7 @@ class CoreHostTest {
             return NativeStatus.OK
         }
 
+        @Suppress("ReturnCount")
         override fun invoke(
             handle: Long,
             methodId: Int,
@@ -693,6 +874,18 @@ class CoreHostTest {
                     ),
                 )
             }
+            if (downloadCommandError != null && methodId in DOWNLOAD_COMMAND_METHOD_IDS) {
+                return NativeBytesResult(
+                    NativeStatus.OK,
+                    encodeCbor(
+                        CborValue.textMap(
+                            "ok" to CborValue.Bool(false),
+                            "error" to downloadCommandError,
+                        ),
+                        CborLimits.Default,
+                    ),
+                )
+            }
             val result = resultFor(methodId)
             return NativeBytesResult(
                 NativeStatus.OK,
@@ -709,6 +902,7 @@ class CoreHostTest {
         private fun resultFor(methodId: Int): CborValue =
             exploreResultFor(methodId)
                 ?: publicationResultFor(methodId)
+                ?: downloadResultFor(methodId)
                 ?: when (methodId) {
                     CoreHost.IDENTITY_STATUS_METHOD_ID -> {
                         if (created) {
@@ -802,6 +996,25 @@ class CoreHostTest {
                 }
             }
 
+        private fun downloadResultFor(methodId: Int): CborValue? =
+            when (methodId) {
+                CoreHost.DOWNLOAD_LIST_METHOD_ID -> {
+                    downloadPage
+                        ?: CborValue.textMap(
+                            "items" to CborValue.Array(emptyList()),
+                            "next_cursor" to CborValue.Null,
+                        )
+                }
+
+                in DOWNLOAD_COMMAND_METHOD_IDS -> {
+                    downloadCommandResponse ?: CborValue.textMap("download_id" to CborValue.Text(DOWNLOAD_ID))
+                }
+
+                else -> {
+                    null
+                }
+            }
+
         override fun nextEvent(
             handle: Long,
             timeoutMs: Int,
@@ -888,6 +1101,16 @@ class CoreHostTest {
         private const val IDENTITY_ID: String = "nx1testidentity"
         private const val PUBLISH_OP_ID: Long = 77L
         private const val UNPUBLISH_OP_ID: Long = 78L
+        private const val DOWNLOAD_ID: String = "nx1download0000000000000000000001"
+
+        private val DOWNLOAD_COMMAND_METHOD_IDS: Set<Int> =
+            setOf(
+                CoreHost.DOWNLOAD_START_METHOD_ID,
+                CoreHost.DOWNLOAD_PAUSE_METHOD_ID,
+                CoreHost.DOWNLOAD_RESUME_METHOD_ID,
+                CoreHost.DOWNLOAD_CANCEL_METHOD_ID,
+                CoreHost.DOWNLOAD_REMOVE_METHOD_ID,
+            )
 
         private fun coreStateEvent(state: String): ByteArray =
             encodeCbor(
@@ -984,6 +1207,49 @@ class CoreHostTest {
                 "next_cursor" to CborValue.Null,
                 "page_complete" to CborValue.Bool(true),
                 "coverage" to exploreCoverage(),
+            )
+
+        private fun downloadRecord(): CborValue =
+            CborValue.textMap(
+                "download_id" to CborValue.Text(DOWNLOAD_ID),
+                "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                "display_name" to CborValue.Text("garden.pdf"),
+                "expected_size" to CborValue.Unsigned(4_096u),
+                "verified_prefix" to CborValue.Unsigned(1_024u),
+                "state" to CborValue.Text("paused"),
+                "source_peer" to CborValue.Text("peer-1"),
+                "manifest_root" to CborValue.Text("manifest-root"),
+                "last_error" to CborValue.Null,
+                "created_at" to CborValue.Unsigned(1_700_000_000u),
+                "updated_at" to CborValue.Unsigned(1_700_000_100u),
+                "safety" to
+                    CborValue.textMap(
+                        "category" to CborValue.Text("document"),
+                        "warn" to CborValue.Bool(false),
+                        "message" to CborValue.Text("Documents open in the system viewer."),
+                        "auto_execute" to CborValue.Bool(false),
+                        "preview" to CborValue.Text("delegated"),
+                    ),
+            )
+
+        private fun downloadProgressEvent(): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(4u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("download.progress"),
+                    "data" to
+                        CborValue.textMap(
+                            "download_id" to CborValue.Text(DOWNLOAD_ID),
+                            "verified_bytes" to CborValue.Unsigned(2_048u),
+                            "total_bytes" to CborValue.Unsigned(4_096u),
+                            "rate_bps" to CborValue.Unsigned(65_536u),
+                            "verified_chunks" to CborValue.Unsigned(8u),
+                            "total_chunks" to CborValue.Unsigned(16u),
+                            "source_peer" to CborValue.Text("peer-1"),
+                        ),
+                ),
+                CborLimits.Default,
             )
 
         private fun publishedEvent(
