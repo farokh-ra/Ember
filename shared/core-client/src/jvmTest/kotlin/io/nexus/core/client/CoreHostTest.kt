@@ -2,11 +2,14 @@ package io.nexus.core.client
 
 import io.nexus.core.api.CoreAvailability
 import io.nexus.core.api.DownloadEvent
+import io.nexus.core.api.DownloadGateway
 import io.nexus.core.api.DownloadResult
 import io.nexus.core.api.DownloadSafetyCategory
 import io.nexus.core.api.DownloadState
 import io.nexus.core.api.ExploreMode
 import io.nexus.core.api.ExploreSource
+import io.nexus.core.api.HostingBlockedReason
+import io.nexus.core.api.HostingResult
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityStatus
 import io.nexus.core.api.ImportProgress
@@ -18,6 +21,10 @@ import io.nexus.core.api.PublicationAvailability
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
+import io.nexus.core.api.ReplicaEvent
+import io.nexus.core.api.ReplicaGateway
+import io.nexus.core.api.ReplicaResult
+import io.nexus.core.api.ReplicaState
 import io.nexus.core.api.UnpublishResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -424,7 +433,7 @@ class CoreHostTest {
                 )
             try {
                 assertFailsWith<IllegalArgumentException> {
-                    host.list(limit = CoreHost.MAX_DOWNLOAD_LIMIT + 1)
+                    (host as DownloadGateway).list(limit = CoreHost.MAX_DOWNLOAD_LIMIT + 1)
                 }
             } finally {
                 host.close()
@@ -533,7 +542,241 @@ class CoreHostTest {
                     DownloadResult.Failed("core_unavailable"),
                     host.start(contentId = LIBRARY_CONTENT_ID),
                 )
-                assertFailsWith<IllegalStateException> { host.list() }
+                assertFailsWith<IllegalStateException> { (host as DownloadGateway).list() }
+                Unit
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun replicaListDecodesRowsUsageAndHosting() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    replicaPage =
+                        CborValue.textMap(
+                            "replicas" to CborValue.Array(listOf(replicaRecord())),
+                            "next_cursor" to CborValue.Text(REPLICA_ID),
+                            "total" to CborValue.Unsigned(1u),
+                            "usage" to replicaUsage(),
+                            "hosting" to hostingValue(),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val page = (host as ReplicaGateway).list(limit = 50)
+
+                assertEquals(REPLICA_ID, page.nextCursor)
+                assertEquals(1, page.total)
+                val record = page.replicas.single()
+                assertEquals(REPLICA_ID, record.replicaId)
+                assertEquals(LIBRARY_CONTENT_ID, record.contentId)
+                assertEquals(PUBLICATION_ID, record.publicationId)
+                assertEquals(ReplicaState.ACTIVE, record.state)
+                assertEquals(2_048L, record.verifiedSizeBytes)
+                assertFalse(record.announced)
+                assertTrue(record.serving)
+                assertEquals(1, page.usage?.activeCount)
+                assertEquals(2_048L, page.usage?.storageBytes)
+                assertEquals(1_048_576L, page.hosting.limits.uploadBytesPerSecond)
+                assertTrue(page.hosting.limits.allowMetered)
+                assertEquals(20, page.hosting.limits.batteryMinPercent)
+                assertEquals(80, page.hosting.batteryPercent)
+                assertTrue(page.hosting.servingAllowed)
+                assertNull(page.hosting.blockedReason)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun replicaListRejectsPagesLargerThanTheCoreAccepts() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                assertFailsWith<IllegalArgumentException> {
+                    (host as ReplicaGateway).list(limit = CoreHost.MAX_REPLICA_LIMIT + 1)
+                }
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun hostingPolicyIsReadAndUpdated() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    hostingStatus =
+                        hostingValue(
+                            metered = true,
+                            allowMetered = false,
+                            servingAllowed = false,
+                            blocked = "metered_network",
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val status = host.hosting()
+                assertFalse(status.servingAllowed)
+                assertEquals(HostingBlockedReason.METERED_NETWORK, status.blockedReason)
+                assertTrue(status.metered)
+
+                val updated = host.setHosting(uploadBytesPerSecond = 0L, allowMetered = true)
+                val done = assertIs<HostingResult.Done>(updated)
+                assertFalse(done.hosting.servingAllowed)
+                assertEquals(REPLICA_LIMITS_NOTICE, done.hosting.limitsNotice)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun replicaCommandsReturnTypedResults() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    replicaCommandResponse =
+                        CborValue.textMap(
+                            "op_id" to CborValue.Unsigned(91u),
+                            "accepted" to CborValue.Bool(true),
+                            "replica" to replicaRecord(),
+                            "usage" to replicaUsage(),
+                            "hosting" to hostingValue(),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val added = assertIs<ReplicaResult.Done>(host.host(publicationId = PUBLICATION_ID))
+                assertEquals(91L, added.opId)
+                assertEquals(ReplicaState.ACTIVE, added.replica?.state)
+                assertEquals(1, added.usage?.totalCount)
+                assertTrue(added.hosting?.servingAllowed == true)
+                assertIs<ReplicaResult.Done>(host.pauseReplica(REPLICA_ID))
+                assertIs<ReplicaResult.Done>(host.resumeReplica(REPLICA_ID))
+                assertIs<ReplicaResult.Done>(host.removeReplica(REPLICA_ID))
+                assertIs<ReplicaResult.Done>(host.verifyReplica(REPLICA_ID))
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun aRefusedReplicaCommandKeepsItsReasonCode() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    replicaCommandError =
+                        CborValue.textMap(
+                            "code" to CborValue.Text("verification_failed"),
+                            "message" to CborValue.Text("The hosted file failed complete verification."),
+                            "retryable" to CborValue.Bool(false),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                assertEquals(
+                    ReplicaResult.Failed("verification_failed"),
+                    host.host(contentId = LIBRARY_CONTENT_ID),
+                )
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun replicaAndHostingEventsAreCollected() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events =
+                        listOf(
+                            coreStateEvent("ready"),
+                            replicaActiveEvent(),
+                            hostingLimitsChangedEvent(),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            val received = CompletableDeferred<List<ReplicaEvent>>()
+            val collector =
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    received.complete(host.replicaEvents.take(2).toList())
+                }
+            try {
+                host.start()
+
+                val events = withTimeout(5_000) { received.await() }
+                val active = assertIs<ReplicaEvent.Active>(events[0])
+                assertEquals(REPLICA_ID, active.replicaId)
+                assertTrue(active.announced)
+                val limits = assertIs<ReplicaEvent.LimitsChanged>(events[1])
+                assertFalse(limits.hosting.servingAllowed)
+                assertEquals(HostingBlockedReason.METERED_NETWORK, limits.hosting.blockedReason)
+            } finally {
+                collector.cancel()
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun replicaRequestsWithoutACoreFailCleanly() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                assertEquals(
+                    ReplicaResult.Failed("core_unavailable"),
+                    host.host(contentId = LIBRARY_CONTENT_ID),
+                )
+                assertEquals(
+                    HostingResult.Failed("core_unavailable"),
+                    host.setHosting(allowMetered = true),
+                )
+                assertFailsWith<IllegalStateException> { (host as ReplicaGateway).list() }
+                assertFailsWith<IllegalStateException> { host.hosting() }
                 Unit
             } finally {
                 host.close()
@@ -815,6 +1058,10 @@ class CoreHostTest {
         private val downloadPage: CborValue? = null,
         private val downloadCommandResponse: CborValue? = null,
         private val downloadCommandError: CborValue? = null,
+        private val replicaPage: CborValue? = null,
+        private val replicaCommandResponse: CborValue? = null,
+        private val replicaCommandError: CborValue? = null,
+        private val hostingStatus: CborValue? = null,
     ) : NativeBridge {
         override val version: String = "0.1.0-test"
 
@@ -886,6 +1133,18 @@ class CoreHostTest {
                     ),
                 )
             }
+            if (replicaCommandError != null && methodId in REPLICA_COMMAND_METHOD_IDS) {
+                return NativeBytesResult(
+                    NativeStatus.OK,
+                    encodeCbor(
+                        CborValue.textMap(
+                            "ok" to CborValue.Bool(false),
+                            "error" to replicaCommandError,
+                        ),
+                        CborLimits.Default,
+                    ),
+                )
+            }
             val result = resultFor(methodId)
             return NativeBytesResult(
                 NativeStatus.OK,
@@ -903,6 +1162,7 @@ class CoreHostTest {
             exploreResultFor(methodId)
                 ?: publicationResultFor(methodId)
                 ?: downloadResultFor(methodId)
+                ?: replicaResultFor(methodId)
                 ?: when (methodId) {
                     CoreHost.IDENTITY_STATUS_METHOD_ID -> {
                         if (created) {
@@ -1015,6 +1275,38 @@ class CoreHostTest {
                 }
             }
 
+        private fun replicaResultFor(methodId: Int): CborValue? =
+            when (methodId) {
+                CoreHost.REPLICA_LIST_METHOD_ID -> {
+                    replicaPage
+                        ?: CborValue.textMap(
+                            "replicas" to CborValue.Array(emptyList()),
+                            "next_cursor" to CborValue.Null,
+                            "total" to CborValue.Unsigned(0u),
+                            "usage" to replicaUsage(),
+                            "hosting" to hostingValue(),
+                        )
+                }
+
+                CoreHost.HOSTING_LIMITS_GET_METHOD_ID,
+                CoreHost.HOSTING_LIMITS_SET_METHOD_ID,
+                -> {
+                    hostingStatus ?: hostingValue()
+                }
+
+                in REPLICA_COMMAND_METHOD_IDS -> {
+                    replicaCommandResponse
+                        ?: CborValue.textMap(
+                            "op_id" to CborValue.Unsigned(91u),
+                            "accepted" to CborValue.Bool(true),
+                        )
+                }
+
+                else -> {
+                    null
+                }
+            }
+
         override fun nextEvent(
             handle: Long,
             timeoutMs: Int,
@@ -1102,6 +1394,9 @@ class CoreHostTest {
         private const val PUBLISH_OP_ID: Long = 77L
         private const val UNPUBLISH_OP_ID: Long = 78L
         private const val DOWNLOAD_ID: String = "nx1download0000000000000000000001"
+        private const val REPLICA_ID: String = "nx1replica00000000000000000000001"
+        private const val REPLICA_LIMITS_NOTICE: String =
+            "Seven-day re-verification; upload caps apply to peers."
 
         private val DOWNLOAD_COMMAND_METHOD_IDS: Set<Int> =
             setOf(
@@ -1110,6 +1405,15 @@ class CoreHostTest {
                 CoreHost.DOWNLOAD_RESUME_METHOD_ID,
                 CoreHost.DOWNLOAD_CANCEL_METHOD_ID,
                 CoreHost.DOWNLOAD_REMOVE_METHOD_ID,
+            )
+
+        private val REPLICA_COMMAND_METHOD_IDS: Set<Int> =
+            setOf(
+                CoreHost.REPLICA_ADD_METHOD_ID,
+                CoreHost.REPLICA_PAUSE_METHOD_ID,
+                CoreHost.REPLICA_RESUME_METHOD_ID,
+                CoreHost.REPLICA_REMOVE_METHOD_ID,
+                CoreHost.REPLICA_VERIFY_METHOD_ID,
             )
 
         private fun coreStateEvent(state: String): ByteArray =
@@ -1247,6 +1551,97 @@ class CoreHostTest {
                             "verified_chunks" to CborValue.Unsigned(8u),
                             "total_chunks" to CborValue.Unsigned(16u),
                             "source_peer" to CborValue.Text("peer-1"),
+                        ),
+                ),
+                CborLimits.Default,
+            )
+
+        private fun replicaRecord(): CborValue =
+            CborValue.textMap(
+                "replica_id" to CborValue.Text(REPLICA_ID),
+                "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                "publication_id" to CborValue.Text(PUBLICATION_ID),
+                "state" to CborValue.Text("active"),
+                "source_peer" to CborValue.Null,
+                "verified_size_bytes" to CborValue.Unsigned(2_048u),
+                "last_verified_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "last_checked_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "last_seen_at_ms" to CborValue.Null,
+                "failure_count" to CborValue.Unsigned(0u),
+                "last_error" to CborValue.Null,
+                "announced" to CborValue.Bool(false),
+                "serving" to CborValue.Bool(true),
+                "attribution_preserved" to CborValue.Bool(true),
+                "created_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "updated_at_ms" to CborValue.Unsigned(1_700_000_100_000u),
+            )
+
+        private fun replicaUsage(): CborValue =
+            CborValue.textMap(
+                "total_count" to CborValue.Unsigned(1u),
+                "active_count" to CborValue.Unsigned(1u),
+                "paused_count" to CborValue.Unsigned(0u),
+                "failed_count" to CborValue.Unsigned(0u),
+                "storage_bytes" to CborValue.Unsigned(2_048u),
+            )
+
+        private fun hostingValue(
+            allowMetered: Boolean = true,
+            metered: Boolean = false,
+            servingAllowed: Boolean = true,
+            blocked: String? = null,
+        ): CborValue {
+            val blockedValue: CborValue = blocked?.let { CborValue.Text(it) } ?: CborValue.Null
+            val limits =
+                CborValue.textMap(
+                    "upload_bytes_per_second" to CborValue.Unsigned(1_048_576u),
+                    "allow_metered" to CborValue.Bool(allowMetered),
+                    "battery_min_percent" to CborValue.Unsigned(20u),
+                )
+            return CborValue.textMap(
+                "limits" to limits,
+                "metered" to CborValue.Bool(metered),
+                "battery_percent" to CborValue.Unsigned(80u),
+                "serving_allowed" to CborValue.Bool(servingAllowed),
+                "blocked_reason" to blockedValue,
+                "limits_notice" to CborValue.Text(REPLICA_LIMITS_NOTICE),
+            )
+        }
+
+        private fun replicaActiveEvent(): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(5u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("replica.active"),
+                    "data" to
+                        CborValue.textMap(
+                            "replica_id" to CborValue.Text(REPLICA_ID),
+                            "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                            "state" to CborValue.Text("active"),
+                            "announced" to CborValue.Bool(true),
+                            "verified" to CborValue.Bool(true),
+                            "attribution_preserved" to CborValue.Bool(true),
+                        ),
+                ),
+                CborLimits.Default,
+            )
+
+        private fun hostingLimitsChangedEvent(): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(6u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("hosting.limits_changed"),
+                    "data" to
+                        CborValue.textMap(
+                            "hosting" to
+                                hostingValue(
+                                    metered = true,
+                                    allowMetered = false,
+                                    servingAllowed = false,
+                                    blocked = "metered_network",
+                                ),
                         ),
                 ),
                 CborLimits.Default,

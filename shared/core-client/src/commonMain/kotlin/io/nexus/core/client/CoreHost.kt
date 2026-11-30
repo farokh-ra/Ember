@@ -17,6 +17,10 @@ import io.nexus.core.api.ExploreItem
 import io.nexus.core.api.ExploreMode
 import io.nexus.core.api.ExplorePage
 import io.nexus.core.api.ExploreSource
+import io.nexus.core.api.HostingBlockedReason
+import io.nexus.core.api.HostingLimits
+import io.nexus.core.api.HostingResult
+import io.nexus.core.api.HostingStatus
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityGateway
 import io.nexus.core.api.IdentityStatus
@@ -34,6 +38,13 @@ import io.nexus.core.api.PublicationPage
 import io.nexus.core.api.PublicationPreview
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
+import io.nexus.core.api.ReplicaEvent
+import io.nexus.core.api.ReplicaGateway
+import io.nexus.core.api.ReplicaPage
+import io.nexus.core.api.ReplicaRecord
+import io.nexus.core.api.ReplicaResult
+import io.nexus.core.api.ReplicaState
+import io.nexus.core.api.ReplicaUsage
 import io.nexus.core.api.UnpublishResult
 import io.nexus.model.NexusEvent
 import kotlinx.coroutines.CoroutineScope
@@ -73,20 +84,27 @@ public class CoreHost(
     PublicationGateway,
     ExploreGateway,
     DownloadGateway,
+    ReplicaGateway,
     AutoCloseable {
     private val mutableStatus = MutableStateFlow(CoreStatus.unavailable())
     private val mutableIdentityStatus = MutableStateFlow(IdentityStatus.unavailable())
     private val mutableDownloadEvents =
         MutableSharedFlow<DownloadEvent>(extraBufferCapacity = DOWNLOAD_EVENT_BUFFER)
+    private val mutableReplicaEvents =
+        MutableSharedFlow<ReplicaEvent>(extraBufferCapacity = REPLICA_EVENT_BUFFER)
     private var client: NativeCoreClient? = null
     private var statusJob: Job? = null
     private var identityJob: Job? = null
     private var downloadJob: Job? = null
+    private var replicaJob: Job? = null
     private var starting: Job? = null
     private var closed: Boolean = false
 
     /** Download events pushed by the core. */
     override val events: Flow<DownloadEvent> = mutableDownloadEvents.asSharedFlow()
+
+    /** Replica and hosting events pushed by the core. */
+    override val replicaEvents: Flow<ReplicaEvent> = mutableReplicaEvents.asSharedFlow()
 
     /** Current lifecycle status; safe to collect from UI code. */
     public val status: StateFlow<CoreStatus> = mutableStatus.asStateFlow()
@@ -172,6 +190,7 @@ public class CoreHost(
             }
         identityJob = scope.launch { collectIdentityEvents(created) }
         downloadJob = scope.launch { collectDownloadEvents(created) }
+        replicaJob = scope.launch { collectReplicaEvents(created) }
         publish(created)
         refreshIdentityStatusQuietly()
     }
@@ -474,6 +493,151 @@ public class CoreHost(
                 "confirmation" to CborValue.Bool(true),
             ),
         )
+
+    /**
+     * Reads one page of explicitly hosted replicas with usage and policy.
+     *
+     * Reading the list is local: it never contacts a peer.
+     */
+    override suspend fun list(
+        cursor: String?,
+        limit: Int,
+        includeRemoved: Boolean,
+    ): ReplicaPage {
+        require(limit in 1..MAX_REPLICA_LIMIT) { "limit must be between 1 and $MAX_REPLICA_LIMIT" }
+        val params = mutableListOf<Pair<String, CborValue>>("limit" to CborValue.unsigned(limit.toLong()))
+        if (cursor != null) {
+            params += "cursor" to CborValue.Text(cursor)
+        }
+        if (includeRemoved) {
+            params += "include_removed" to CborValue.Bool(true)
+        }
+        return decodeReplicaPage(invoke(REPLICA_LIST_METHOD_ID, paramMap(params)))
+    }
+
+    /** Reads the effective hosting policy and host-reported signals. */
+    override suspend fun hosting(): HostingStatus =
+        decodeHostingStatus(invoke(HOSTING_LIMITS_GET_METHOD_ID))
+            ?: throw NexusException.Decode("hosting policy is malformed")
+
+    /**
+     * Updates supplied hosting limits or host signals.
+     *
+     * Omitted fields keep their stored value. Signals are not persisted; they
+     * describe the current device state and are accepted for completeness.
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    override suspend fun setHosting(
+        uploadBytesPerSecond: Long?,
+        allowMetered: Boolean?,
+        batteryMinPercent: Int?,
+        metered: Boolean?,
+        batteryPercent: Int?,
+    ): HostingResult {
+        val params = mutableListOf<Pair<String, CborValue>>()
+        if (uploadBytesPerSecond != null) {
+            params += "upload_bytes_per_second" to CborValue.unsigned(uploadBytesPerSecond)
+        }
+        if (allowMetered != null) {
+            params += "allow_metered" to CborValue.Bool(allowMetered)
+        }
+        if (batteryMinPercent != null) {
+            params += "battery_min_percent" to CborValue.unsigned(batteryMinPercent.toLong())
+        }
+        if (metered != null) {
+            params += "metered" to CborValue.Bool(metered)
+        }
+        if (batteryPercent != null) {
+            params += "battery_percent" to CborValue.unsigned(batteryPercent.toLong())
+        }
+        return try {
+            val status =
+                decodeHostingStatus(invoke(HOSTING_LIMITS_SET_METHOD_ID, paramMap(params)))
+                    ?: throw NexusException.Decode("hosting policy is malformed")
+            HostingResult.Done(status)
+        } catch (error: NexusException) {
+            HostingResult.Failed(describe(error))
+        } catch (error: IllegalStateException) {
+            HostingResult.Failed(CORE_UNAVAILABLE)
+        }
+    }
+
+    /**
+     * Explicitly hosts a verified local copy.
+     *
+     * The core verifies the complete local file and manifest before the row
+     * becomes active. With networking disabled it stays unannounced.
+     */
+    override suspend fun host(
+        publicationId: String?,
+        contentId: String?,
+        sourcePeer: String?,
+    ): ReplicaResult {
+        val params = mutableListOf<Pair<String, CborValue>>("confirmation" to CborValue.Bool(true))
+        if (publicationId != null) {
+            params += "publication_id" to CborValue.Text(publicationId)
+        }
+        if (contentId != null) {
+            params += "content_id" to CborValue.Text(contentId)
+        }
+        if (sourcePeer != null) {
+            params += "source_peer" to CborValue.Text(sourcePeer)
+        }
+        return replicaCommand(REPLICA_ADD_METHOD_ID, params)
+    }
+
+    /** Suspends hosting without deleting bytes or the original record. */
+    override suspend fun pauseReplica(replicaId: String): ReplicaResult =
+        replicaCommand(
+            REPLICA_PAUSE_METHOD_ID,
+            mutableListOf("replica_id" to CborValue.Text(replicaId)),
+        )
+
+    /** Re-verifies and resumes a paused or failed replica. */
+    override suspend fun resumeReplica(
+        replicaId: String,
+        metered: Boolean?,
+        batteryPercent: Int?,
+    ): ReplicaResult {
+        val params = mutableListOf<Pair<String, CborValue>>("replica_id" to CborValue.Text(replicaId))
+        if (metered != null) {
+            params += "metered" to CborValue.Bool(metered)
+        }
+        if (batteryPercent != null) {
+            params += "battery_percent" to CborValue.Unsigned(batteryPercent.toULong())
+        }
+        return replicaCommand(REPLICA_RESUME_METHOD_ID, params)
+    }
+
+    /** Stops hosting after explicit confirmation. */
+    override suspend fun removeReplica(replicaId: String): ReplicaResult =
+        replicaCommand(
+            REPLICA_REMOVE_METHOD_ID,
+            mutableListOf(
+                "replica_id" to CborValue.Text(replicaId),
+                "confirmation" to CborValue.Bool(true),
+            ),
+        )
+
+    /** Starts an asynchronous full re-verification. */
+    override suspend fun verifyReplica(replicaId: String): ReplicaResult =
+        replicaCommand(
+            REPLICA_VERIFY_METHOD_ID,
+            mutableListOf("replica_id" to CborValue.Text(replicaId)),
+        )
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    private suspend fun replicaCommand(
+        methodId: Int,
+        params: List<Pair<String, CborValue>>,
+    ): ReplicaResult =
+        try {
+            decodeReplicaResult(invoke(methodId, paramMap(params)))
+        } catch (error: NexusException) {
+            ReplicaResult.Failed(describe(error))
+        } catch (error: IllegalStateException) {
+            ReplicaResult.Failed(CORE_UNAVAILABLE)
+        }
 
     private fun paramMap(params: List<Pair<String, CborValue>>): CborValue.Map =
         CborValue.Map(params.map { (key, value) -> CborValue.Text(key) to value })
@@ -877,6 +1041,198 @@ public class CoreHost(
         }
     }
 
+    private fun decodeReplicaPage(value: CborValue): ReplicaPage {
+        val replicas =
+            (value.mapGet("replicas") as? CborValue.Array)
+                ?.values
+                .orEmpty()
+                .map { entry ->
+                    decodeReplicaRecord(entry)
+                        ?: throw NexusException.Decode("replica entry is malformed")
+                }
+        return ReplicaPage(
+            replicas = replicas,
+            nextCursor = value.text("next_cursor"),
+            total = value.unsigned("total")?.toInt() ?: replicas.size,
+            usage = decodeReplicaUsage(value.mapGet("usage")) ?: ReplicaUsage.empty(),
+            hosting = decodeHostingStatus(value.mapGet("hosting")) ?: HostingStatus.unknown(),
+        )
+    }
+
+    @Suppress("ReturnCount")
+    private fun decodeReplicaRecord(value: CborValue?): ReplicaRecord? {
+        if (value == null || value is CborValue.Null) {
+            return null
+        }
+        val replicaId = value.text("replica_id") ?: return null
+        val contentId = value.text("content_id") ?: return null
+        val state = ReplicaState.fromWire(value.text("state")) ?: return null
+        return ReplicaRecord(
+            replicaId = replicaId,
+            contentId = contentId,
+            publicationId = value.text("publication_id"),
+            state = state,
+            sourcePeer = value.text("source_peer"),
+            verifiedSizeBytes = value.unsigned("verified_size_bytes"),
+            lastVerifiedAtMs = value.unsigned("last_verified_at_ms"),
+            lastCheckedAtMs = value.unsigned("last_checked_at_ms"),
+            lastSeenAtMs = value.unsigned("last_seen_at_ms"),
+            failureCount = value.unsigned("failure_count")?.toInt() ?: 0,
+            lastError = value.text("last_error"),
+            announced = value.boolean("announced") ?: false,
+            serving = value.boolean("serving") ?: false,
+            attributionPreserved = value.boolean("attribution_preserved") ?: true,
+            createdAtMs = value.unsigned("created_at_ms") ?: 0L,
+            updatedAtMs = value.unsigned("updated_at_ms") ?: 0L,
+        )
+    }
+
+    private fun decodeReplicaUsage(value: CborValue?): ReplicaUsage? {
+        if (value !is CborValue.Map) {
+            return null
+        }
+        return ReplicaUsage(
+            totalCount = value.unsigned("total_count")?.toInt() ?: 0,
+            activeCount = value.unsigned("active_count")?.toInt() ?: 0,
+            pausedCount = value.unsigned("paused_count")?.toInt() ?: 0,
+            failedCount = value.unsigned("failed_count")?.toInt() ?: 0,
+            storageBytes = value.unsigned("storage_bytes") ?: 0L,
+        )
+    }
+
+    private fun decodeHostingLimits(value: CborValue?): HostingLimits? {
+        if (value !is CborValue.Map) {
+            return null
+        }
+        return HostingLimits(
+            uploadBytesPerSecond = value.unsigned("upload_bytes_per_second") ?: 0L,
+            allowMetered = value.boolean("allow_metered") ?: false,
+            batteryMinPercent = value.unsigned("battery_min_percent")?.toInt() ?: 0,
+        )
+    }
+
+    private fun decodeHostingStatus(value: CborValue?): HostingStatus? {
+        if (value !is CborValue.Map) {
+            return null
+        }
+        return HostingStatus(
+            limits = decodeHostingLimits(value.mapGet("limits")) ?: HostingLimits(0L, false, 0),
+            metered = value.boolean("metered") ?: false,
+            batteryPercent = value.unsigned("battery_percent")?.toInt(),
+            servingAllowed = value.boolean("serving_allowed") ?: true,
+            blockedReason = HostingBlockedReason.fromWire(value.text("blocked_reason")),
+            limitsNotice = value.text("limits_notice").orEmpty(),
+        )
+    }
+
+    private fun decodeReplicaResult(value: CborValue): ReplicaResult =
+        ReplicaResult.Done(
+            replica = decodeReplicaRecord(value.mapGet("replica")),
+            opId = value.unsigned("op_id"),
+            usage = decodeReplicaUsage(value.mapGet("usage")),
+            hosting = decodeHostingStatus(value.mapGet("hosting")),
+        )
+
+    private suspend fun collectReplicaEvents(current: NativeCoreClient) {
+        current.nativeEvents.collect { event ->
+            val replicaEvent =
+                if (event.type.startsWith(REPLICA_EVENT_PREFIX) || event.type == HOSTING_LIMITS_EVENT) {
+                    decodeReplicaEvent(event)
+                } else {
+                    null
+                }
+            replicaEvent?.let { decoded -> mutableReplicaEvents.tryEmit(decoded) }
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private fun decodeReplicaEvent(event: NativeEvent): ReplicaEvent? {
+        val data = event.data
+        val replicaId = data.text("replica_id")
+        if (event.type == HOSTING_LIMITS_EVENT) {
+            return decodeHostingStatus(data.mapGet("hosting"))?.let { ReplicaEvent.LimitsChanged(hosting = it) }
+        }
+        val id = replicaId ?: if (event.type == REPLICA_MAINTENANCE_EVENT) null else return null
+        return when (event.type) {
+            "replica.verifying" -> {
+                ReplicaEvent.Verifying(replicaId = id ?: return null, contentId = data.text("content_id").orEmpty())
+            }
+
+            "replica.active" -> {
+                ReplicaEvent.Active(
+                    replicaId = id ?: return null,
+                    contentId = data.text("content_id").orEmpty(),
+                    announced = data.boolean("announced") ?: false,
+                    verified = data.boolean("verified") ?: true,
+                    attributionPreserved = data.boolean("attribution_preserved") ?: true,
+                    errorCode = data.errorCode(),
+                )
+            }
+
+            "replica.failed" -> {
+                ReplicaEvent.Failed(replicaId = id ?: return null, errorCode = data.errorCode())
+            }
+
+            "replica.paused" -> {
+                ReplicaEvent.Paused(replicaId = id ?: return null, contentId = data.text("content_id").orEmpty())
+            }
+
+            "replica.resumed" -> {
+                ReplicaEvent.Resumed(replicaId = id ?: return null, contentId = data.text("content_id").orEmpty())
+            }
+
+            "replica.removed" -> {
+                ReplicaEvent.Removed(
+                    replicaId = id ?: return null,
+                    contentId = data.text("content_id").orEmpty(),
+                    publicationPreserved = data.boolean("publication_preserved") ?: true,
+                    attributionPreserved = data.boolean("attribution_preserved") ?: true,
+                )
+            }
+
+            "replica.verified" -> {
+                ReplicaEvent.Verified(
+                    replicaId = id ?: return null,
+                    contentId = data.text("content_id").orEmpty(),
+                    verified = data.boolean("verified") ?: false,
+                    verifiedSizeBytes = data.unsigned("verified_size_bytes"),
+                    state = ReplicaState.fromWire(data.text("state")),
+                    announced = data.boolean("announced") ?: false,
+                    checkedAtMs = data.unsigned("checked_at_ms"),
+                    errorCode = data.errorCode(),
+                )
+            }
+
+            "replica.verification_failed" -> {
+                ReplicaEvent.VerificationFailed(
+                    replicaId = id ?: return null,
+                    contentId = data.text("content_id").orEmpty(),
+                    errorCode = data.errorCode(),
+                )
+            }
+
+            "replica.cancelled" -> {
+                ReplicaEvent.Cancelled(
+                    replicaId = id ?: return null,
+                    action = data.text("action").orEmpty(),
+                )
+            }
+
+            REPLICA_MAINTENANCE_EVENT -> {
+                ReplicaEvent.MaintenanceCompleted(
+                    checked = data.unsigned("checked")?.toInt() ?: 0,
+                    failed = data.unsigned("failed")?.toInt() ?: 0,
+                    skipped = data.unsigned("skipped")?.toInt() ?: 0,
+                    cancelled = data.boolean("cancelled") ?: false,
+                )
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
     private suspend fun refreshIdentityStatusQuietly() {
         try {
             refresh()
@@ -932,6 +1288,8 @@ public class CoreHost(
         identityJob = null
         downloadJob?.cancel()
         downloadJob = null
+        replicaJob?.cancel()
+        replicaJob = null
         client?.close()
         client = null
         mutableStatus.value = CoreStatus.unavailable()
@@ -1078,6 +1436,33 @@ public class CoreHost(
         /** Largest page the core accepts for `download.list`. */
         public const val MAX_DOWNLOAD_LIMIT: Int = 100
 
+        /** `replica.add` method ID. */
+        public const val REPLICA_ADD_METHOD_ID: Int = 0x0901
+
+        /** `replica.list` method ID. */
+        public const val REPLICA_LIST_METHOD_ID: Int = 0x0902
+
+        /** `replica.pause` method ID. */
+        public const val REPLICA_PAUSE_METHOD_ID: Int = 0x0903
+
+        /** `replica.resume` method ID. */
+        public const val REPLICA_RESUME_METHOD_ID: Int = 0x0904
+
+        /** `replica.remove` method ID. */
+        public const val REPLICA_REMOVE_METHOD_ID: Int = 0x0905
+
+        /** `replica.verify` method ID. */
+        public const val REPLICA_VERIFY_METHOD_ID: Int = 0x0906
+
+        /** `hosting.limits_get` method ID. */
+        public const val HOSTING_LIMITS_GET_METHOD_ID: Int = 0x0907
+
+        /** `hosting.limits_set` method ID. */
+        public const val HOSTING_LIMITS_SET_METHOD_ID: Int = 0x0908
+
+        /** Largest page the core accepts for `replica.list`. */
+        public const val MAX_REPLICA_LIMIT: Int = 100
+
         /** Largest file the streaming import API accepts (4 GiB). */
         public const val MAX_IMPORT_BYTES: Long = 4L * 1024L * 1024L * 1024L
 
@@ -1091,5 +1476,9 @@ public class CoreHost(
         private const val CORE_STATE_EVENT: String = "core.state"
         private const val DOWNLOAD_EVENT_PREFIX: String = "download."
         private const val DOWNLOAD_EVENT_BUFFER: Int = 64
+        private const val REPLICA_EVENT_PREFIX: String = "replica."
+        private const val HOSTING_LIMITS_EVENT: String = "hosting.limits_changed"
+        private const val REPLICA_MAINTENANCE_EVENT: String = "replica.maintenance_completed"
+        private const val REPLICA_EVENT_BUFFER: Int = 64
     }
 }

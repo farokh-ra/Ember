@@ -31,10 +31,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import io.nexus.core.api.DownloadResult
+import io.nexus.core.api.HostingResult
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.ImportPicker
 import io.nexus.core.api.ImportResult
 import io.nexus.core.api.PublishResult
+import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
@@ -94,11 +96,16 @@ public fun NexusApp(
             controller.refreshPublications()
             controller.refreshExplore()
             controller.refreshDownloads()
+            controller.refreshReplicas()
         }
     }
 
     LaunchedEffect(controller) {
         controller.downloadEvents.collect { event -> controller.applyDownloadEvent(event) }
+    }
+
+    LaunchedEffect(controller) {
+        controller.replicaEvents.collect { event -> controller.applyReplicaEvent(event) }
     }
 
     NexusTheme(darkTheme = darkTheme) {
@@ -455,11 +462,66 @@ private fun NexusScreenHost(
 
         AppDestination.HostedFiles -> {
             HostedFilesScreen(
-                scenario = scenario,
-                network = network,
-                onScenarioChange = onScenarioChange,
-                onNetworkChange = onNetworkChange,
-                onShowMessage = onShowMessage,
+                replicas = controller.replicas,
+                usage = controller.replicaUsage,
+                hosting = controller.hostingStatus,
+                publications = controller.publications,
+                coreReady = LocalCoreStatus.current.isReady,
+                loading = controller.replicasLoading,
+                loaded = controller.replicasLoaded,
+                error = controller.replicasError,
+                busy = controller.replicaCommandRunning,
+                busyTarget = controller.replicaCommandTarget,
+                commandError = controller.replicaCommandError,
+                onPause = { replicaId ->
+                    scope.launch {
+                        if (controller.pauseReplica(replicaId) is ReplicaResult.Failed) {
+                            onShowMessage(strings.hostingCommandFailed)
+                        }
+                    }
+                },
+                onResume = { replicaId ->
+                    scope.launch {
+                        if (controller.resumeReplica(replicaId) is ReplicaResult.Failed) {
+                            onShowMessage(strings.hostingCommandFailed)
+                        }
+                    }
+                },
+                onRemove = { replicaId ->
+                    scope.launch {
+                        if (controller.removeReplica(replicaId) is ReplicaResult.Failed) {
+                            onShowMessage(strings.hostingCommandFailed)
+                        }
+                    }
+                },
+                onVerify = { replicaId ->
+                    scope.launch {
+                        if (controller.verifyReplica(replicaId) is ReplicaResult.Failed) {
+                            onShowMessage(strings.hostingCommandFailed)
+                        }
+                    }
+                },
+                onHost = { publicationId ->
+                    scope.launch {
+                        if (controller.hostPublication(publicationId) is ReplicaResult.Failed) {
+                            onShowMessage(strings.hostingCommandFailed)
+                        }
+                    }
+                },
+                onSetHosting = { upload, metered, battery ->
+                    scope.launch {
+                        val result =
+                            controller.setHostingLimits(
+                                uploadBytesPerSecond = upload,
+                                allowMetered = metered,
+                                batteryMinPercent = battery,
+                            )
+                        if (result is HostingResult.Failed) {
+                            onShowMessage(strings.hostingCommandFailed)
+                        }
+                    }
+                },
+                onRetry = { scope.launch { controller.refreshReplicas() } },
             )
         }
 
