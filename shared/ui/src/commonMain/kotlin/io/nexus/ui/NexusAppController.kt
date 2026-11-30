@@ -16,6 +16,8 @@ import io.nexus.core.api.ExploreCoverage
 import io.nexus.core.api.ExploreGateway
 import io.nexus.core.api.ExploreItem
 import io.nexus.core.api.ExploreMode
+import io.nexus.core.api.HostingResult
+import io.nexus.core.api.HostingStatus
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityGateway
 import io.nexus.core.api.IdentityStatus
@@ -29,6 +31,12 @@ import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublicationGateway
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
+import io.nexus.core.api.ReplicaEvent
+import io.nexus.core.api.ReplicaGateway
+import io.nexus.core.api.ReplicaRecord
+import io.nexus.core.api.ReplicaResult
+import io.nexus.core.api.ReplicaState
+import io.nexus.core.api.ReplicaUsage
 import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.NexusAppState
 import io.nexus.presentation.PreviewNetworkState
@@ -62,6 +70,7 @@ public class NexusAppController(
     private val publicationGateway: PublicationGateway? = null,
     private val exploreGateway: ExploreGateway? = null,
     private val downloadGateway: DownloadGateway? = null,
+    private val replicaGateway: ReplicaGateway? = null,
 ) {
     public var state: NexusAppState by mutableStateOf(
         initialState ?: NexusAppState.initial(themeMode = themeStore.load()),
@@ -205,6 +214,46 @@ public class NexusAppController(
     /** Download events pushed by the core, empty when no gateway is wired. */
     public val downloadEvents: Flow<DownloadEvent> =
         downloadGateway?.events ?: emptyFlow()
+
+    /** Explicitly hosted replicas reported by the core. */
+    public var replicas: List<ReplicaRecord> by mutableStateOf(emptyList())
+        private set
+
+    /** Aggregate replica counts and storage reported with the last listing. */
+    public var replicaUsage: ReplicaUsage? by mutableStateOf(null)
+        private set
+
+    /** Effective hosting policy and host signals from the core. */
+    public var hostingStatus: HostingStatus? by mutableStateOf(null)
+        private set
+
+    /** True while the replica listing is being read. */
+    public var replicasLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** True once a replica listing attempt finished. */
+    public var replicasLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last replica listing failed. */
+    public var replicasError: String? by mutableStateOf(null)
+        private set
+
+    /** True while one replica or hosting command is in flight. */
+    public var replicaCommandRunning: Boolean by mutableStateOf(false)
+        private set
+
+    /** Replica the current command targets, or null for a new host request. */
+    public var replicaCommandTarget: String? by mutableStateOf(null)
+        private set
+
+    /** Short reason the last replica command failed, or null. */
+    public var replicaCommandError: String? by mutableStateOf(null)
+        private set
+
+    /** Replica and hosting events pushed by the core. */
+    public val replicaEvents: Flow<ReplicaEvent> =
+        replicaGateway?.replicaEvents ?: emptyFlow()
 
     /** Imported file chosen on the publish screen, or null. */
     public var publishSelection: LocalImport? by mutableStateOf(null)
@@ -735,6 +784,283 @@ public class NexusAppController(
     }
 
     /**
+     * Reads every page of explicitly hosted replicas.
+     *
+     * The listing is local. It never contacts a peer and does not imply that
+     * any hosted file was announced or fetched.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun refreshReplicas() {
+        val gateway = replicaGateway
+        if (gateway == null) {
+            replicasError = "core_unavailable"
+            replicasLoaded = true
+            return
+        }
+        if (replicasLoading) {
+            return
+        }
+        replicasLoading = true
+        replicasError = null
+        try {
+            val collected = mutableListOf<ReplicaRecord>()
+            var cursor: String? = null
+            var usage: ReplicaUsage? = null
+            var hosting: HostingStatus? = null
+            do {
+                val page = gateway.list(cursor = cursor, limit = REPLICAS_PAGE_SIZE)
+                collected += page.replicas
+                usage = page.usage
+                hosting = page.hosting
+                cursor = page.nextCursor
+            } while (cursor != null && collected.size < REPLICAS_MAX_ITEMS)
+            replicas = collected.take(REPLICAS_MAX_ITEMS)
+            replicaUsage = usage
+            hostingStatus = hosting
+            replicasLoaded = true
+        } catch (_: Exception) {
+            replicasError = "hosting_unavailable"
+            replicasLoaded = true
+        } finally {
+            replicasLoading = false
+        }
+    }
+
+    /** Re-reads the hosting policy without touching the replica rows. */
+    public suspend fun refreshHosting() {
+        val gateway = replicaGateway ?: return
+        try {
+            hostingStatus = gateway.hosting()
+        } catch (_: Exception) {
+            // The next listing reports the failure; keep the last known policy.
+        }
+    }
+
+    /** Explicitly hosts a verified local publication. */
+    public suspend fun hostPublication(publicationId: String): ReplicaResult =
+        runReplicaCommand(target = publicationId) { gateway -> gateway.host(publicationId = publicationId) }
+
+    /** Suspends hosting without deleting bytes or the original record. */
+    public suspend fun pauseReplica(replicaId: String): ReplicaResult =
+        runReplicaCommand(target = replicaId) { gateway -> gateway.pauseReplica(replicaId) }
+
+    /** Re-verifies and resumes a paused or failed replica. */
+    public suspend fun resumeReplica(replicaId: String): ReplicaResult =
+        runReplicaCommand(target = replicaId) { gateway -> gateway.resumeReplica(replicaId) }
+
+    /** Stops hosting and releases the local hosting reference. */
+    public suspend fun removeReplica(replicaId: String): ReplicaResult =
+        runReplicaCommand(target = replicaId) { gateway -> gateway.removeReplica(replicaId) }
+
+    /** Starts an asynchronous full re-verification. */
+    public suspend fun verifyReplica(replicaId: String): ReplicaResult =
+        runReplicaCommand(target = replicaId) { gateway -> gateway.verifyReplica(replicaId) }
+
+    /** Updates the persisted hosting limits and reports the new policy. */
+    @Suppress("TooGenericExceptionCaught", "ReturnCount")
+    public suspend fun setHostingLimits(
+        uploadBytesPerSecond: Long? = null,
+        allowMetered: Boolean? = null,
+        batteryMinPercent: Int? = null,
+    ): HostingResult {
+        val gateway = replicaGateway ?: return HostingResult.Failed("core_unavailable")
+        if (replicaCommandRunning) {
+            return HostingResult.Failed("hosting_in_progress")
+        }
+        replicaCommandRunning = true
+        replicaCommandTarget = null
+        replicaCommandError = null
+        return try {
+            val result =
+                gateway.setHosting(
+                    uploadBytesPerSecond = uploadBytesPerSecond,
+                    allowMetered = allowMetered,
+                    batteryMinPercent = batteryMinPercent,
+                )
+            when (result) {
+                is HostingResult.Done -> {
+                    hostingStatus = result.hosting
+                    applyHostingToRows(result.hosting)
+                }
+
+                is HostingResult.Failed -> {
+                    replicaCommandError = result.detail
+                }
+            }
+            result
+        } catch (_: Exception) {
+            replicaCommandError = "hosting_unavailable"
+            HostingResult.Failed("hosting_unavailable")
+        } finally {
+            replicaCommandRunning = false
+            replicaCommandTarget = null
+        }
+    }
+
+    /**
+     * Applies one core replica event to the visible rows.
+     *
+     * Rows are updated locally so the screen reacts immediately; the next
+     * listing replaces them with the authoritative counts.
+     */
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    public fun applyReplicaEvent(event: ReplicaEvent) {
+        when (event) {
+            is ReplicaEvent.Verifying -> {
+                // The core keeps the previous state while verification runs.
+            }
+
+            is ReplicaEvent.Active -> {
+                updateReplica(event.replicaId) { record ->
+                    record.copy(
+                        state = ReplicaState.ACTIVE,
+                        announced = event.announced,
+                        serving = hostingStatus?.servingAllowed ?: record.serving,
+                        lastError = event.errorCode,
+                        attributionPreserved = event.attributionPreserved,
+                    )
+                }
+            }
+
+            is ReplicaEvent.Failed -> {
+                markReplicaFailed(event.replicaId, event.errorCode)
+            }
+
+            is ReplicaEvent.Paused -> {
+                updateReplica(event.replicaId) { record ->
+                    record.copy(state = ReplicaState.PAUSED, announced = false, serving = false)
+                }
+            }
+
+            is ReplicaEvent.Resumed -> {
+                updateReplica(event.replicaId) { record ->
+                    record.copy(
+                        state = ReplicaState.ACTIVE,
+                        announced = false,
+                        serving = hostingStatus?.servingAllowed ?: record.serving,
+                    )
+                }
+            }
+
+            is ReplicaEvent.Removed -> {
+                replicas = replicas.filterNot { record -> record.replicaId == event.replicaId }
+            }
+
+            is ReplicaEvent.Verified -> {
+                updateReplica(event.replicaId) { record ->
+                    val state = event.state ?: record.state
+                    record.copy(
+                        state = state,
+                        verifiedSizeBytes = event.verifiedSizeBytes ?: record.verifiedSizeBytes,
+                        announced = event.announced,
+                        lastCheckedAtMs = event.checkedAtMs ?: record.lastCheckedAtMs,
+                        lastError = if (event.verified) null else event.errorCode,
+                        serving = state == ReplicaState.ACTIVE && (hostingStatus?.servingAllowed ?: record.serving),
+                    )
+                }
+            }
+
+            is ReplicaEvent.VerificationFailed -> {
+                markReplicaFailed(event.replicaId, event.errorCode)
+            }
+
+            is ReplicaEvent.Cancelled -> {
+                // The row keeps the state it had before the operation.
+            }
+
+            is ReplicaEvent.MaintenanceCompleted -> {
+                // A later listing picks up maintenance results.
+            }
+
+            is ReplicaEvent.LimitsChanged -> {
+                hostingStatus = event.hosting
+                applyHostingToRows(event.hosting)
+            }
+        }
+        recomputeReplicaUsage()
+    }
+
+    private fun updateReplica(
+        replicaId: String,
+        transform: (ReplicaRecord) -> ReplicaRecord,
+    ) {
+        replicas =
+            replicas.map { record ->
+                if (record.replicaId == replicaId) transform(record) else record
+            }
+    }
+
+    private fun markReplicaFailed(
+        replicaId: String,
+        errorCode: String?,
+    ) {
+        updateReplica(replicaId) { record ->
+            record.copy(
+                state = ReplicaState.VERIFICATION_FAILED,
+                announced = false,
+                serving = false,
+                lastError = errorCode,
+            )
+        }
+    }
+
+    private fun applyHostingToRows(hosting: HostingStatus) {
+        replicas =
+            replicas.map { record ->
+                record.copy(
+                    serving = record.state == ReplicaState.ACTIVE && hosting.servingAllowed,
+                )
+            }
+    }
+
+    private fun recomputeReplicaUsage() {
+        val current = replicaUsage ?: return
+        replicaUsage =
+            current.copy(
+                totalCount = replicas.size,
+                activeCount = replicas.count { record -> record.state == ReplicaState.ACTIVE },
+                pausedCount = replicas.count { record -> record.state == ReplicaState.PAUSED },
+                failedCount = replicas.count { record -> record.state == ReplicaState.VERIFICATION_FAILED },
+                storageBytes = replicas.sumOf { record -> record.verifiedSizeBytes ?: 0L },
+            )
+    }
+
+    @Suppress("TooGenericExceptionCaught", "ReturnCount")
+    private suspend fun runReplicaCommand(
+        target: String,
+        command: suspend (ReplicaGateway) -> ReplicaResult,
+    ): ReplicaResult {
+        val gateway = replicaGateway ?: return ReplicaResult.Failed("core_unavailable")
+        if (replicaCommandRunning) {
+            return ReplicaResult.Failed("hosting_in_progress")
+        }
+        replicaCommandRunning = true
+        replicaCommandTarget = target
+        replicaCommandError = null
+        return try {
+            val result = command(gateway)
+            when (result) {
+                is ReplicaResult.Done -> {
+                    result.hosting?.let { hosting -> hostingStatus = hosting }
+                    result.usage?.let { usage -> replicaUsage = usage }
+                    refreshReplicas()
+                }
+
+                is ReplicaResult.Failed -> {
+                    replicaCommandError = result.detail
+                }
+            }
+            result
+        } catch (_: Exception) {
+            replicaCommandError = "hosting_unavailable"
+            ReplicaResult.Failed("hosting_unavailable")
+        } finally {
+            replicaCommandRunning = false
+            replicaCommandTarget = null
+        }
+    }
+
+    /**
      * Signs and stores the selected file, then refreshes both local lists.
      *
      * With networking disabled the record is stored and served only on this
@@ -899,6 +1225,8 @@ public class NexusAppController(
         const val EXPLORE_MAX_ITEMS: Int = 500
         const val DOWNLOADS_PAGE_SIZE: Int = 50
         const val DOWNLOADS_MAX_ITEMS: Int = 500
+        const val REPLICAS_PAGE_SIZE: Int = 50
+        const val REPLICAS_MAX_ITEMS: Int = 500
         const val MAX_PUBLICATION_TAGS: Int = 10
     }
 }

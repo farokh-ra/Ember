@@ -528,6 +528,72 @@ public interface NexusStrings {
     public val hostedEmptyBody: String
     public val hostedRestore: String
 
+    // Hosting controls backed by core replica state.
+    public val hostingNetworkTitle: String
+    public val hostingNetworkBody: String
+    public val hostingPolicyTitle: String
+    public val hostingPolicyAllowed: String
+    public val hostingPolicyBlocked: String
+    public val hostingBlockedMetered: String
+    public val hostingBlockedBattery: String
+    public val hostingBlockedOther: String
+    public val hostingUploadLabel: String
+    public val hostingUploadUnlimited: String
+    public val hostingUploadOne: String
+    public val hostingUploadFive: String
+    public val hostingUploadTen: String
+    public val hostingUploadCustom: (String) -> String
+    public val hostingMeteredLabel: String
+    public val hostingMeteredAllow: String
+    public val hostingMeteredDeny: String
+    public val hostingMeteredNote: String
+    public val hostingBatteryLabel: String
+    public val hostingBatteryOff: String
+    public val hostingBatteryTwenty: String
+    public val hostingBatteryFifty: String
+    public val hostingBatteryNote: String
+    public val hostingUsageTitle: String
+    public val hostingUsageCounts: (Int, Int, Int) -> String
+    public val hostingUsageStorage: (String) -> String
+    public val hostingSectionActive: String
+    public val hostingSectionPaused: String
+    public val hostingSectionFailed: String
+    public val hostingStateAnnounced: String
+    public val hostingStateReady: String
+    public val hostingStatePaused: String
+    public val hostingStateFailed: String
+    public val hostingStateRemoved: String
+    public val hostingUnannouncedNote: String
+    public val hostingVerifiedSize: (String) -> String
+    public val hostingLastError: (String) -> String
+    public val hostingActionPause: String
+    public val hostingActionResume: String
+    public val hostingActionVerify: String
+    public val hostingActionRemove: String
+    public val hostingBusy: String
+    public val hostingCommandFailed: String
+    public val hostingRemoveDialogTitle: String
+    public val hostingRemoveDialogBody: String
+    public val hostingRemoveDialogConfirm: String
+    public val hostingEmptyTitle: String
+    public val hostingEmptyBody: String
+    public val hostingUnavailableTitle: String
+    public val hostingUnavailableBody: String
+    public val hostingLoadingTitle: String
+    public val hostingLoadingBody: String
+    public val hostingErrorTitle: String
+    public val hostingErrorBody: String
+    public val hostingRetry: String
+    public val hostingHostSectionTitle: String
+    public val hostingHostSectionBody: String
+    public val hostingHostAction: String
+    public val hostingHostDialogTitle: String
+    public val hostingHostDialogBody: String
+    public val hostingHostDialogConfirm: String
+    public val hostingAllHosted: String
+    public val hostingNoPublications: String
+    public val hostingContentId: (String) -> String
+
     // Settings.
     public val settingsTitle: String
     public val settingsSubtitle: String
@@ -663,9 +729,9 @@ public object EnglishNexusStrings : NexusStrings {
     override val demoBadge: String = "DEMO DATA"
     override val demoBannerShort: String = "Prototype build — some screens use sample data"
     override val demoBannerBody: String =
-        "Identity, core lifecycle, library, publish, and local Explore are real. Search, hosting, " +
-            "network status, and profile still show sample data. Downloads read stored core rows, but " +
-            "transfers stay disabled while networking is off."
+        "Identity, core lifecycle, library, publish, local Explore, downloads, and hosting state are real. " +
+            "Search, network status, and profile still show sample data. Transfers and announcements stay " +
+            "disabled while networking is off."
     override val demoContent: String = "Demo content"
     override val sampleRecord: String = "Sample record"
     override val sampleDownload: String = "Sample transfer"
@@ -1303,6 +1369,93 @@ public object EnglishNexusStrings : NexusStrings {
     override val hostedEmptyBody: String =
         "Hosting actions are simulated. Restore the sample list to keep exploring."
     override val hostedRestore: String = "Restore demo hosted files"
+
+    override val hostingNetworkTitle: String = "Hosting works offline; announcing does not"
+    override val hostingNetworkBody: String =
+        "This build verifies and stores a hosted copy on this device, but networking is disabled. " +
+            "No peer can be told about a replica, and no peer can fetch one, until discovery and transfer are wired."
+    override val hostingPolicyTitle: String = "Hosting limits"
+    override val hostingPolicyAllowed: String = "Serving allowed by policy"
+    override val hostingPolicyBlocked: String = "Serving blocked by policy"
+    override val hostingBlockedMetered: String =
+        "The current network is metered and metered hosting is not allowed."
+    override val hostingBlockedBattery: String =
+        "The reported battery level is below the configured minimum."
+    override val hostingBlockedOther: String =
+        "The core refused to serve for a reason this build does not recognise."
+    override val hostingUploadLabel: String = "Upload limit"
+    override val hostingUploadUnlimited: String = "Unlimited"
+    override val hostingUploadOne: String = "1 MiB/s"
+    override val hostingUploadFive: String = "5 MiB/s"
+    override val hostingUploadTen: String = "10 MiB/s"
+    override val hostingUploadCustom: (String) -> String = { value -> "Current: $value" }
+    override val hostingMeteredLabel: String = "Allow hosting on metered networks"
+    override val hostingMeteredAllow: String = "Allow"
+    override val hostingMeteredDeny: String = "Do not allow"
+    override val hostingMeteredNote: String =
+        "Metered hosting stays off by default. This build does not detect the network type, " +
+            "so the block cannot trigger yet."
+    override val hostingBatteryLabel: String = "Minimum battery level"
+    override val hostingBatteryOff: String = "Off"
+    override val hostingBatteryTwenty: String = "20%"
+    override val hostingBatteryFifty: String = "50%"
+    override val hostingBatteryNote: String =
+        "The limit is stored, but this build does not report a battery level, so the battery gate cannot trigger yet."
+    override val hostingUsageTitle: String = "Hosted storage"
+    override val hostingUsageCounts: (Int, Int, Int) -> String = { active, paused, failed ->
+        "$active active, $paused paused, $failed failed"
+    }
+    override val hostingUsageStorage: (String) -> String = { value -> "Verified bytes held: $value" }
+    override val hostingSectionActive: String = "Active replicas"
+    override val hostingSectionPaused: String = "Paused replicas"
+    override val hostingSectionFailed: String = "Replicas needing attention"
+    override val hostingStateAnnounced: String = "Announced"
+    override val hostingStateReady: String = "Verified, not announced"
+    override val hostingStatePaused: String = "Paused"
+    override val hostingStateFailed: String = "Verification failed"
+    override val hostingStateRemoved: String = "Removed"
+    override val hostingUnannouncedNote: String =
+        "The local copy is verified. Networking is off, so no peer has been told about it."
+    override val hostingVerifiedSize: (String) -> String = { value -> "Verified size: $value" }
+    override val hostingLastError: (String) -> String = { code -> "Last error: $code" }
+    override val hostingActionPause: String = "Pause"
+    override val hostingActionResume: String = "Resume"
+    override val hostingActionVerify: String = "Verify again"
+    override val hostingActionRemove: String = "Stop hosting"
+    override val hostingBusy: String = "Working…"
+    override val hostingCommandFailed: String = "The hosting command was not accepted."
+    override val hostingRemoveDialogTitle: String = "Stop hosting this replica?"
+    override val hostingRemoveDialogBody: String =
+        "This removes your hosting reference and stops serving the copy. The original signed record and " +
+            "copies held by other peers are not changed."
+    override val hostingRemoveDialogConfirm: String = "Stop hosting"
+    override val hostingEmptyTitle: String = "Nothing is hosted yet"
+    override val hostingEmptyBody: String =
+        "Hosting is always an explicit choice. Pick a published file below to verify and host it on this device."
+    override val hostingUnavailableTitle: String = "Hosting is unavailable"
+    override val hostingUnavailableBody: String =
+        "The core is not running, so hosting state cannot be read or changed."
+    override val hostingLoadingTitle: String = "Reading hosted replicas"
+    override val hostingLoadingBody: String = "The core is returning its replica rows and hosting limits."
+    override val hostingErrorTitle: String = "Could not read hosting state"
+    override val hostingErrorBody: String =
+        "The core did not return its replica rows. Nothing was changed; try again."
+    override val hostingRetry: String = "Try again"
+    override val hostingHostSectionTitle: String = "Available to host"
+    override val hostingHostSectionBody: String =
+        "These published files still exist on this device and are not hosted yet. Hosting verifies the complete " +
+            "local copy before the row becomes active."
+    override val hostingHostAction: String = "Host"
+    override val hostingHostDialogTitle: String = "Host this published file?"
+    override val hostingHostDialogBody: String =
+        "The core verifies the complete local file and manifest, then stores a hosting replica. Networking is " +
+            "off, so the replica is not announced to any peer."
+    override val hostingHostDialogConfirm: String = "Verify and host"
+    override val hostingAllHosted: String =
+        "Every published file on this device is already hosted."
+    override val hostingNoPublications: String =
+        "No published files are stored on this device yet. Publish a file first to make it available for hosting."
+    override val hostingContentId: (String) -> String = { value -> "Content: $value" }
 
     override val settingsTitle: String = "Settings"
     override val settingsSubtitle: String =
