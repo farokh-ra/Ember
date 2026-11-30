@@ -413,6 +413,7 @@ internal fun availabilityLabel(
     strings: NexusStrings,
 ): String =
     when (availability) {
+        PublicationAvailability.UNKNOWN -> strings.availabilityUnknown
         PublicationAvailability.LOCAL -> strings.availabilityLocal
         PublicationAvailability.AVAILABLE_NOW -> strings.availabilityAvailableNow
         PublicationAvailability.SEEN_RECENTLY -> strings.availabilitySeenRecently
@@ -425,6 +426,7 @@ internal fun availabilityDefinition(
     strings: NexusStrings,
 ): String =
     when (availability) {
+        PublicationAvailability.UNKNOWN -> strings.availabilityUnknownDefinition
         PublicationAvailability.LOCAL -> strings.availabilityLocalDefinition
         PublicationAvailability.AVAILABLE_NOW -> strings.availabilityAvailableNowDefinition
         PublicationAvailability.SEEN_RECENTLY -> strings.availabilitySeenRecentlyDefinition
