@@ -6,6 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.nexus.core.api.CoreStatus
+import io.nexus.core.api.DownloadEvent
+import io.nexus.core.api.DownloadGateway
+import io.nexus.core.api.DownloadRecord
+import io.nexus.core.api.DownloadResult
+import io.nexus.core.api.DownloadState
 import io.nexus.core.api.ExploreCategoryCount
 import io.nexus.core.api.ExploreCoverage
 import io.nexus.core.api.ExploreGateway
@@ -31,8 +36,10 @@ import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.ThemeMode
 import io.nexus.presentation.navigation.AppDestination
 import io.nexus.ui.theme.ThemeStore
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Owns mutable UI state for the app shell.
@@ -45,7 +52,7 @@ import kotlinx.coroutines.flow.StateFlow
  * lifecycle. Screens that still render demo content read it only to report the
  * real core state; they never infer availability from demo data.
  */
-@Suppress("TooManyFunctions", "LongParameterList")
+@Suppress("TooManyFunctions", "LongParameterList", "LargeClass")
 public class NexusAppController(
     private val themeStore: ThemeStore,
     initialState: NexusAppState? = null,
@@ -54,6 +61,7 @@ public class NexusAppController(
     private val libraryGateway: LibraryGateway? = null,
     private val publicationGateway: PublicationGateway? = null,
     private val exploreGateway: ExploreGateway? = null,
+    private val downloadGateway: DownloadGateway? = null,
 ) {
     public var state: NexusAppState by mutableStateOf(
         initialState ?: NexusAppState.initial(themeMode = themeStore.load()),
@@ -165,6 +173,38 @@ public class NexusAppController(
     private var exploreSeed: ULong? = null
     private var exploreNextCursor: String? = null
     private var exploreRequest: Int = 0
+
+    /** Stored download rows reported by the core. */
+    public var downloads: List<DownloadRecord> by mutableStateOf(emptyList())
+        private set
+
+    /** True while the download listing is being read. */
+    public var downloadsLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** True once a download listing attempt finished. */
+    public var downloadsLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last download listing failed. */
+    public var downloadsError: String? by mutableStateOf(null)
+        private set
+
+    /** True while one download command is in flight. */
+    public var downloadCommandRunning: Boolean by mutableStateOf(false)
+        private set
+
+    /** Row the current command targets, or null for a start request. */
+    public var downloadCommandTarget: String? by mutableStateOf(null)
+        private set
+
+    /** Short reason the last download command failed, or null. */
+    public var downloadCommandError: String? by mutableStateOf(null)
+        private set
+
+    /** Download events pushed by the core, empty when no gateway is wired. */
+    public val downloadEvents: Flow<DownloadEvent> =
+        downloadGateway?.events ?: emptyFlow()
 
     /** Imported file chosen on the publish screen, or null. */
     public var publishSelection: LocalImport? by mutableStateOf(null)
@@ -480,6 +520,221 @@ public class NexusAppController(
     }
 
     /**
+     * Reads every page of stored download rows.
+     *
+     * Completed downloads are promoted into the library and do not appear here.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun refreshDownloads() {
+        val gateway = downloadGateway
+        if (gateway == null) {
+            downloadsError = "core_unavailable"
+            downloadsLoaded = true
+            return
+        }
+        if (downloadsLoading) {
+            return
+        }
+        downloadsLoading = true
+        downloadsError = null
+        try {
+            val collected = mutableListOf<DownloadRecord>()
+            var cursor: String? = null
+            do {
+                val page = gateway.list(cursor = cursor, limit = DOWNLOADS_PAGE_SIZE)
+                collected += page.items
+                cursor = page.nextCursor
+            } while (cursor != null && collected.size < DOWNLOADS_MAX_ITEMS)
+            downloads = collected.take(DOWNLOADS_MAX_ITEMS)
+            downloadsLoaded = true
+        } catch (_: Exception) {
+            downloadsError = "downloads_unavailable"
+            downloadsLoaded = true
+        } finally {
+            downloadsLoading = false
+        }
+    }
+
+    /**
+     * Starts a transfer from a publication or content ID and known peers.
+     *
+     * The core needs a running network and a connected source; with networking
+     * disabled it returns `network_unavailable` and creates no row.
+     */
+    public suspend fun startDownload(
+        publicationId: String? = null,
+        contentId: String? = null,
+        sources: List<String> = emptyList(),
+    ): DownloadResult =
+        runDownloadCommand(target = null) { gateway ->
+            gateway.start(publicationId = publicationId, contentId = contentId, sources = sources)
+        }
+
+    /** Asks a running transfer to pause and keep its verified chunks. */
+    public suspend fun pauseDownload(downloadId: String): DownloadResult =
+        runDownloadCommand(target = downloadId) { gateway -> gateway.pause(downloadId) }
+
+    /** Resumes a paused or failed transfer. */
+    public suspend fun resumeDownload(
+        downloadId: String,
+        sources: List<String> = emptyList(),
+    ): DownloadResult =
+        runDownloadCommand(target = downloadId) { gateway ->
+            gateway.resume(downloadId = downloadId, sources = sources)
+        }
+
+    /** Stops a transfer, deleting its partial bytes unless [keepPartial]. */
+    public suspend fun cancelDownload(
+        downloadId: String,
+        keepPartial: Boolean = false,
+    ): DownloadResult =
+        runDownloadCommand(target = downloadId) { gateway ->
+            gateway.cancel(downloadId = downloadId, keepPartial = keepPartial)
+        }
+
+    /** Removes an incomplete row and its partial bytes. */
+    public suspend fun removeDownload(downloadId: String): DownloadResult =
+        runDownloadCommand(target = downloadId) { gateway -> gateway.remove(downloadId) }
+
+    /**
+     * Applies one core download event to the visible rows.
+     *
+     * Progress never moves a row backwards, and a completed event removes it
+     * because the core promotes the file into the library.
+     */
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    public suspend fun applyDownloadEvent(event: DownloadEvent) {
+        when (event) {
+            is DownloadEvent.Started -> {
+                upsertDownload(
+                    DownloadRecord(
+                        downloadId = event.downloadId,
+                        contentId = event.contentId,
+                        displayName = event.displayName,
+                        expectedSize = event.totalBytes,
+                        verifiedBytes = 0L,
+                        state = DownloadState.DOWNLOADING,
+                        sourcePeer = event.sourcePeer,
+                        lastError = null,
+                        createdAtEpochSeconds = 0L,
+                        updatedAtEpochSeconds = 0L,
+                        safety = event.safety,
+                    ),
+                )
+            }
+
+            is DownloadEvent.Resumed -> {
+                upsertDownload(
+                    DownloadRecord(
+                        downloadId = event.downloadId,
+                        contentId = event.contentId,
+                        displayName = event.displayName,
+                        expectedSize = event.totalBytes,
+                        verifiedBytes = event.verifiedBytes,
+                        state = DownloadState.DOWNLOADING,
+                        sourcePeer = null,
+                        lastError = null,
+                        createdAtEpochSeconds = 0L,
+                        updatedAtEpochSeconds = 0L,
+                        safety = event.safety,
+                    ),
+                )
+            }
+
+            is DownloadEvent.Progress -> {
+                updateDownload(event.downloadId) { record ->
+                    record.copy(
+                        expectedSize = if (event.totalBytes > 0L) event.totalBytes else record.expectedSize,
+                        verifiedBytes = maxOf(record.verifiedBytes, event.verifiedBytes),
+                        state = DownloadState.DOWNLOADING,
+                        sourcePeer = event.sourcePeer ?: record.sourcePeer,
+                    )
+                }
+            }
+
+            is DownloadEvent.Paused -> {
+                updateDownload(event.downloadId) { record ->
+                    record.copy(
+                        verifiedBytes = maxOf(record.verifiedBytes, event.verifiedBytes),
+                        state = DownloadState.PAUSED,
+                    )
+                }
+            }
+
+            is DownloadEvent.Failed -> {
+                updateDownload(event.downloadId) { record ->
+                    record.copy(
+                        verifiedBytes = maxOf(record.verifiedBytes, event.verifiedBytes),
+                        state = DownloadState.FAILED,
+                        lastError = event.code,
+                    )
+                }
+            }
+
+            is DownloadEvent.Cancelled -> {
+                updateDownload(event.downloadId) { record -> record.copy(state = DownloadState.CANCELLED) }
+            }
+
+            is DownloadEvent.Removed -> {
+                downloads = downloads.filterNot { record -> record.downloadId == event.downloadId }
+            }
+
+            is DownloadEvent.Completed -> {
+                downloads = downloads.filterNot { record -> record.downloadId == event.downloadId }
+                refreshLibrary()
+            }
+        }
+    }
+
+    private fun upsertDownload(record: DownloadRecord) {
+        downloads =
+            listOf(record) + downloads.filterNot { existing -> existing.downloadId == record.downloadId }
+    }
+
+    private fun updateDownload(
+        downloadId: String,
+        transform: (DownloadRecord) -> DownloadRecord,
+    ) {
+        downloads =
+            downloads.map { record ->
+                if (record.downloadId == downloadId) transform(record) else record
+            }
+    }
+
+    @Suppress("TooGenericExceptionCaught", "ReturnCount")
+    private suspend fun runDownloadCommand(
+        target: String?,
+        command: suspend (DownloadGateway) -> DownloadResult,
+    ): DownloadResult {
+        val gateway = downloadGateway ?: return DownloadResult.Failed("core_unavailable")
+        if (downloadCommandRunning) {
+            return DownloadResult.Failed("download_in_progress")
+        }
+        downloadCommandRunning = true
+        downloadCommandTarget = target
+        downloadCommandError = null
+        return try {
+            val result = command(gateway)
+            when (result) {
+                is DownloadResult.Done -> {
+                    refreshDownloads()
+                }
+
+                is DownloadResult.Failed -> {
+                    downloadCommandError = result.detail
+                }
+            }
+            result
+        } catch (_: Exception) {
+            downloadCommandError = "download_unavailable"
+            DownloadResult.Failed("download_unavailable")
+        } finally {
+            downloadCommandRunning = false
+            downloadCommandTarget = null
+        }
+    }
+
+    /**
      * Signs and stores the selected file, then refreshes both local lists.
      *
      * With networking disabled the record is stored and served only on this
@@ -642,6 +897,8 @@ public class NexusAppController(
         const val PUBLICATIONS_MAX_ITEMS: Int = 500
         const val EXPLORE_PAGE_SIZE: Int = 50
         const val EXPLORE_MAX_ITEMS: Int = 500
+        const val DOWNLOADS_PAGE_SIZE: Int = 50
+        const val DOWNLOADS_MAX_ITEMS: Int = 500
         const val MAX_PUBLICATION_TAGS: Int = 10
     }
 }

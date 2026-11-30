@@ -1,7 +1,7 @@
-# UI and Core Integration: Slices 0-4 Evidence
+# UI and Core Integration: Slices 0-5 Evidence
 
-**Status:** slices 0-4 complete; slices 5-9 not started
-**Branch:** `feat/21-explore`, PR targets `main`
+**Status:** slices 0-5 complete; slices 6-9 not started
+**Branch:** `feat/22-downloads`, PR targets `main`
 **Last updated:** 2026-11-30
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
@@ -17,7 +17,7 @@ the Rust core: the screens rendered demo data and the shells never created a
 | 2 | File import and library list | Complete |
 | 3 | Publish and file details | Complete |
 | 4 | Explore from real published records | Complete |
-| 5 | Download start, pause, resume, cancel, and progress | Not started |
+| 5 | Download start, pause, resume, cancel, and progress | Complete |
 | 6 | Hosting controls | Not started |
 | 7 | Search against real results | Not started |
 | 8 | Network status and settings from core state | Not started |
@@ -194,7 +194,45 @@ Behaviour:
   failed read each have their own state with an honest explanation and a retry
   or publish action. No sample record is shown as a fallback.
 
-## 7. Verification
+## 7. Slice 5: downloads from stored core state
+
+| Change | Location |
+|---|---|
+| Typed download state, safety, record, page, result, event, and gateway contract | `shared/core-api/.../Download.kt` |
+| Core-host `download.start` (0x0801), `list` (0x0802), `pause` (0x0803), `resume` (0x0804), `cancel` (0x0805), and `remove` (0x0806) with CBOR record and page decoders | `shared/core-client/.../CoreHost.kt` |
+| Core-host `download.*` event collection into a shared event flow | `shared/core-client/.../CoreHost.kt` |
+| Download rows, paging, command guard, error mapping, and live event application | `shared/ui/.../NexusAppController.kt` |
+| Real Downloads screen with sections, verified-progress bars, safety warning, and recovery states | `shared/ui/.../screens/DownloadsScreen.kt` |
+| Loading downloads on core ready and on terminal events; library refresh after completion | `shared/ui/.../NexusApp.kt`, `NexusAppController.kt` |
+| Download copy and accurate global demo banner | `shared/ui/.../resources/NexusStrings.kt` |
+| Both shells pass the download gateway | `apps/desktopApp/.../Main.kt`, `apps/androidApp/.../MainActivity.kt` |
+
+Behaviour:
+
+- The screen reads stored rows through `download.list`; it does not own transfer
+  state. Each page asks for 50 rows and the controller stops after 500 collected
+  rows. Rows are grouped as active, paused, and stopped.
+- Progress uses the core's `verified_prefix` against `expected_size`, so it
+  reports verified bytes only, never claimed or buffered bytes. A completed row
+  leaves the list because the core promotes the file into the library; the
+  controller refreshes the library when it sees `download.completed`.
+- Live `download.*` events update a visible row. Progress never moves a row
+  backwards, and terminal failures keep the last verified byte count and stable
+  reason code.
+- Pause, resume, cancel, and remove are wired to the core. Cancel and remove ask
+  for confirmation and describe exactly what is deleted locally. The core
+  requires `confirmation = true` for removal.
+- Start, resume, and every new transfer need a running network and a connected
+  source peer. Both shells keep networking disabled, so the screen carries a
+  persistent notice: a new transfer cannot start, and a stored paused or failed
+  transfer cannot resume. No bytes move and no UI action pretends otherwise.
+- There is deliberately no start button yet. The gateway and controller support
+  `start`, but no screen entry point will exist until discovery in slices 7-8
+  can produce a real source peer.
+- The safety block from the core is shown as an inert warning. Nothing is
+  auto-executed; opening a completed file remains a user action.
+
+## 8. Verification
 
 Local gate on 2026-11-30:
 
@@ -207,11 +245,11 @@ Local gate on 2026-11-30:
 | `spotlessCheck` and `detekt` | Passed |
 | `:apps:androidApp:assembleDebug` | Passed |
 | `:apps:desktopApp:createDistributable` | Passed |
-| New Rust tests | No core changes in this slice; the Explore RPC keeps its existing core coverage |
-| Kotlin JVM tests | 127 passed, 0 failed across `core-client`, `ui`, and `presentation` |
-| New Kotlin tests | `CoreHostTest` 20 tests (2 Explore); controller 34 tests (4 Explore); `FormattingTest` 3 tests |
-| CycloneDX SBOM | 1,133 components |
-| Repository hygiene | Passed (400 files scanned) |
+| New Rust tests | No core changes in this slice; the download RPCs and events keep their existing core coverage |
+| Kotlin JVM tests | 137 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
+| New Kotlin tests | `CoreHostTest` 24 tests (6 Download); controller 40 tests (6 Download); `FormattingTest` 3 tests |
+| CycloneDX SBOM | 1,176 components |
+| Repository hygiene | Passed (401 files scanned) |
 
 Dependency note: RustSec published RUSTSEC-2026-0620 during this slice. It
 affects only the AVX-512 backend of `curve25519-dalek`. The direct 5.x copy was
@@ -223,7 +261,7 @@ x64 and Android arm64/x86_64 without an `avx512` backend `cfg` or
 in `deny.toml` and `.cargo/audit.toml` records that reasoning and should be
 removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
 
-## 8. Not verified
+## 9. Not verified
 
 - No packaged desktop or Android run created a real identity in this slice. The
   DPAPI and Android Keystore paths compile but were not exercised at runtime.
@@ -250,8 +288,17 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   boundaries, and non-ASCII file names were not exercised through the UI.
 - Publishing a file, then unpublishing it, then re-importing the same bytes was
   not run end to end on a packaged build.
-- Downloads, hosting, search, and network status still use demo data
-  and remain labelled as samples.
+- Hosting, search, and network status still use demo data and remain labelled as
+  samples.
+- Downloads read stored core rows, but no packaged desktop or Android run opened
+  the screen against a running core. The RPC, decoding, controller, and screen
+  wiring are covered by tests only.
+- No real transfer was started, paused, resumed, cancelled, or removed. Both
+  shells keep networking disabled, so the core refuses a start with
+  `network_unavailable` and has no source peer to resume from. Progress events
+  were exercised by unit-level fakes, not by a live transfer.
+- Multi-gigabyte downloads, disk exhaustion, corrupt chunks, source churn
+  mid-transfer, and resume after process death were not exercised.
 - No packaged desktop or Android run opened Explore against a running core. The
   RPC, decoding, controller, and screen wiring are covered by tests, but the
   screen was not exercised on a packaged build.
@@ -265,8 +312,9 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   build settings. No owner or security review has approved it, and no
   AVX-512-capable runtime was tested.
 
-## 9. Next slice
+## 10. Next slice
 
-Slice 5 replaces the downloads screen with real transfer state from the core,
-while hosting, search, and network status stay labelled until their own slices
-land.
+Slice 6 replaces the hosting screen with real serving state from the core, while
+search and network status stay labelled until their own slices land. Downloads
+keep networking disabled, so no transfer can start until discovery and transfer
+sources are wired.
