@@ -10,6 +10,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * such as sample filenames and peer labels lives in the presentation demo
  * catalogue and is always shown with a visible demo label.
  */
+@Suppress("LargeClass")
 public interface NexusStrings {
     // Application and common actions.
     public val appName: String
@@ -458,6 +459,41 @@ public interface NexusStrings {
     public val downloadsVerifyingNote: String
     public val downloadsFailedNote: String
 
+    // Real download rows, controls, and recovery copy.
+    public val downloadsPausedSection: String
+    public val downloadsStoppedSection: String
+    public val downloadsStatePending: String
+    public val downloadsStateDownloading: String
+    public val downloadsStatePaused: String
+    public val downloadsStateFailed: String
+    public val downloadsStateCancelled: String
+    public val downloadsStateCompleted: String
+    public val downloadsActionPause: String
+    public val downloadsActionResume: String
+    public val downloadsActionCancel: String
+    public val downloadsActionRemove: String
+    public val downloadsBusy: String
+    public val downloadsBytesProgress: (String, String) -> String
+    public val downloadsPercent: (Int) -> String
+    public val downloadsLastError: (String) -> String
+    public val downloadsSafetyWarning: (String) -> String
+    public val downloadsNetworkTitle: String
+    public val downloadsNetworkBody: String
+    public val downloadsUnavailableTitle: String
+    public val downloadsUnavailableBody: String
+    public val downloadsLoadingTitle: String
+    public val downloadsLoadingBody: String
+    public val downloadsErrorTitle: String
+    public val downloadsErrorBody: String
+    public val downloadsRetry: String
+    public val downloadsCancelDialogTitle: String
+    public val downloadsCancelDialogBody: String
+    public val downloadsCancelDialogConfirm: String
+    public val downloadsRemoveDialogTitle: String
+    public val downloadsRemoveDialogBody: String
+    public val downloadsRemoveDialogConfirm: String
+    public val downloadsCommandFailed: String
+
     // Hosted files.
     public val hostedTitle: String
     public val hostedSubtitle: String
@@ -627,8 +663,9 @@ public object EnglishNexusStrings : NexusStrings {
     override val demoBadge: String = "DEMO DATA"
     override val demoBannerShort: String = "Prototype build — some screens use sample data"
     override val demoBannerBody: String =
-        "Identity and core lifecycle are real. Explore, search, publish, downloads, hosting, " +
-            "and networking still show sample data."
+        "Identity, core lifecycle, library, publish, and local Explore are real. Search, hosting, " +
+            "network status, and profile still show sample data. Downloads read stored core rows, but " +
+            "transfers stay disabled while networking is off."
     override val demoContent: String = "Demo content"
     override val sampleRecord: String = "Sample record"
     override val sampleDownload: String = "Sample transfer"
@@ -1148,7 +1185,7 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val downloadsTitle: String = "Downloads"
     override val downloadsSubtitle: String =
-        "Downloads are stored locally. A completed download is shown only after full verification."
+        "Stored transfers reported by the core. A completed file moves into the library only after full verification."
     override val downloadsDemoNotice: String =
         "Demo transfers. No bytes are moving and no files are stored."
     override val downloadsActiveSection: String = "Active transfers"
@@ -1171,9 +1208,10 @@ public object EnglishNexusStrings : NexusStrings {
             "publication record. In this preview, no file is deleted."
     override val downloadsDeleteDialogConfirm: String = "Delete (demo)"
     override val downloadsDeletedDone: String = "Demo only — no file was deleted."
-    override val downloadsEmptyTitle: String = "No demo downloads"
+    override val downloadsEmptyTitle: String = "No stored transfers"
     override val downloadsEmptyBody: String =
-        "Delete actions are simulated. Restore the sample list to keep exploring."
+        "Nothing is downloading and no incomplete transfer is stored on this device. Transfers need a " +
+            "connected source, and this build keeps networking disabled."
     override val downloadsRestore: String = "Restore demo downloads"
     override val downloadsCompleteNote: String =
         "Completed downloads remain in the library until you delete or export them."
@@ -1181,6 +1219,50 @@ public object EnglishNexusStrings : NexusStrings {
         "Verifying chunks — completion is not claimed until every chunk proof passes."
     override val downloadsFailedNote: String =
         "The source disappeared. Retrying a transfer is not active in this preview."
+
+    override val downloadsPausedSection: String = "Paused transfers"
+    override val downloadsStoppedSection: String = "Stopped transfers"
+    override val downloadsStatePending: String = "Waiting for a source"
+    override val downloadsStateDownloading: String = "Downloading"
+    override val downloadsStatePaused: String = "Paused"
+    override val downloadsStateFailed: String = "Failed"
+    override val downloadsStateCancelled: String = "Cancelled"
+    override val downloadsStateCompleted: String = "Complete — verified"
+    override val downloadsActionPause: String = "Pause"
+    override val downloadsActionResume: String = "Resume"
+    override val downloadsActionCancel: String = "Stop"
+    override val downloadsActionRemove: String = "Remove"
+    override val downloadsBusy: String = "Working…"
+    override val downloadsBytesProgress: (String, String) -> String = { verified, total ->
+        "$verified of $total verified"
+    }
+    override val downloadsPercent: (Int) -> String = { percent -> "$percent%" }
+    override val downloadsLastError: (String) -> String = { code -> "Last error: $code" }
+    override val downloadsSafetyWarning: (String) -> String = { message -> "Safety: $message" }
+    override val downloadsNetworkTitle: String = "Transfers need a connected source"
+    override val downloadsNetworkBody: String =
+        "This build keeps networking disabled, so a new transfer cannot start and a stored transfer " +
+            "cannot resume. Rows below are read from the core and stay on this device."
+    override val downloadsUnavailableTitle: String = "Downloads are unavailable"
+    override val downloadsUnavailableBody: String =
+        "The core is not running, so stored transfers cannot be read."
+    override val downloadsLoadingTitle: String = "Reading stored transfers"
+    override val downloadsLoadingBody: String = "The core is returning its download rows."
+    override val downloadsErrorTitle: String = "Could not read downloads"
+    override val downloadsErrorBody: String =
+        "The core did not return its download rows. Nothing was changed; try again."
+    override val downloadsRetry: String = "Try again"
+    override val downloadsCancelDialogTitle: String = "Stop this transfer?"
+    override val downloadsCancelDialogBody: String =
+        "Stopping deletes the verified partial bytes, so the download would start again from the " +
+            "beginning. Nothing on other peers or in the publication record is changed."
+    override val downloadsCancelDialogConfirm: String = "Stop transfer"
+    override val downloadsRemoveDialogTitle: String = "Remove this transfer?"
+    override val downloadsRemoveDialogBody: String =
+        "Removes the stored row and any partial bytes from this device. Publications, completed " +
+            "library files, and other peers are not changed."
+    override val downloadsRemoveDialogConfirm: String = "Remove"
+    override val downloadsCommandFailed: String = "The download command was not accepted."
 
     override val hostedTitle: String = "Hosted files"
     override val hostedSubtitle: String =

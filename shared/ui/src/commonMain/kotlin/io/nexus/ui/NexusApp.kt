@@ -30,6 +30,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import io.nexus.core.api.DownloadResult
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.ImportPicker
 import io.nexus.core.api.ImportResult
@@ -64,6 +65,7 @@ import io.nexus.ui.theme.NexusBreakpoints
 import io.nexus.ui.theme.NexusSpacing
 import io.nexus.ui.theme.NexusTheme
 import io.nexus.ui.theme.ThemeStore
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /**
@@ -91,7 +93,12 @@ public fun NexusApp(
             controller.refreshLibrary()
             controller.refreshPublications()
             controller.refreshExplore()
+            controller.refreshDownloads()
         }
+    }
+
+    LaunchedEffect(controller) {
+        controller.downloadEvents.collect { event -> controller.applyDownloadEvent(event) }
     }
 
     NexusTheme(darkTheme = darkTheme) {
@@ -403,11 +410,46 @@ private fun NexusScreenHost(
 
         AppDestination.Downloads -> {
             DownloadsScreen(
-                scenario = scenario,
-                network = network,
-                onScenarioChange = onScenarioChange,
-                onNetworkChange = onNetworkChange,
-                onShowMessage = onShowMessage,
+                records = controller.downloads,
+                coreReady = LocalCoreStatus.current.isReady,
+                loading = controller.downloadsLoading,
+                loaded = controller.downloadsLoaded,
+                error = controller.downloadsError,
+                busy = controller.downloadCommandRunning,
+                busyTarget = controller.downloadCommandTarget,
+                onPause = { downloadId ->
+                    scope.launch {
+                        val result = controller.pauseDownload(downloadId)
+                        if (result is DownloadResult.Failed) {
+                            onShowMessage(strings.downloadsCommandFailed)
+                        }
+                    }
+                },
+                onResume = { downloadId ->
+                    scope.launch {
+                        val result = controller.resumeDownload(downloadId)
+                        if (result is DownloadResult.Failed) {
+                            onShowMessage(strings.downloadsCommandFailed)
+                        }
+                    }
+                },
+                onCancel = { downloadId ->
+                    scope.launch {
+                        val result = controller.cancelDownload(downloadId)
+                        if (result is DownloadResult.Failed) {
+                            onShowMessage(strings.downloadsCommandFailed)
+                        }
+                    }
+                },
+                onRemove = { downloadId ->
+                    scope.launch {
+                        val result = controller.removeDownload(downloadId)
+                        if (result is DownloadResult.Failed) {
+                            onShowMessage(strings.downloadsCommandFailed)
+                        }
+                    }
+                },
+                onRetry = { scope.launch { controller.refreshDownloads() } },
             )
         }
 
