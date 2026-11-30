@@ -1,9 +1,8 @@
-# UI and Core Integration: Slices 0-2 Evidence
+# UI and Core Integration: Slices 0-4 Evidence
 
-**Status:** slices 0-2 complete on `feat/21-core-integration`; slices 3-9
-not started
-**Branch:** `feat/21-core-integration`, PR targets `main`
-**Last updated:** 2026-11-29
+**Status:** slices 0-4 complete; slices 5-9 not started
+**Branch:** `feat/21-explore`, PR targets `main`
+**Last updated:** 2026-11-30
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
 the Rust core: the screens rendered demo data and the shells never created a
@@ -17,7 +16,7 @@ the Rust core: the screens rendered demo data and the shells never created a
 | 1 | Real identity creation and onboarding | Complete |
 | 2 | File import and library list | Complete |
 | 3 | Publish and file details | Complete |
-| 4 | Explore from real published records | Not started |
+| 4 | Explore from real published records | Complete |
 | 5 | Download start, pause, resume, cancel, and progress | Not started |
 | 6 | Hosting controls | Not started |
 | 7 | Search against real results | Not started |
@@ -157,9 +156,47 @@ Behaviour:
   It states that unpublishing is not a global delete.
 - Preview remains inert: text and raster images only, never auto-executed.
 
-## 6. Verification
+## 6. Slice 4: explore from real published records
 
-Local gate on 2026-11-29:
+| Change | Location |
+|---|---|
+| Typed Explore mode, source, category count, item, coverage, page, and gateway contract | `shared/core-api/.../Explore.kt` |
+| `unknown` availability so Explore rows can report no observation | `shared/core-api/.../Publication.kt` |
+| Core-host `discovery.explore` (0x0701) with page, item, category, and coverage decoders | `shared/core-client/.../CoreHost.kt` |
+| Explore state, ordering, category filter, seed, cursor, and paging actions | `shared/ui/.../NexusAppController.kt` |
+| Real Explore screen with local-only notice, filters, availability groups, and recovery states | `shared/ui/.../screens/ExploreScreen.kt` |
+| Known-availability label and definition for core rows | `shared/ui/.../screens/PublishScreen.kt`, `resources/NexusStrings.kt` |
+| Loading Explore on core ready and after publish or unpublish | `shared/ui/.../NexusApp.kt`, `NexusAppController.kt` |
+| Both shells pass the Explore gateway | `apps/desktopApp/.../Main.kt`, `apps/androidApp/.../MainActivity.kt` |
+
+Behaviour:
+
+- Explore calls `discovery.explore` against the local verified index. The core
+  does not contact a provider, index service, or peer, because networking stays
+  disabled in both shells. The screen states this in a persistent notice and
+  never presents a local record as remotely discovered.
+- Category counts and records come from the core. Selecting a category or a
+  different order sends a new first-page query rather than filtering a cached
+  page, so the counts and rows describe the same query.
+- Ordering is newest first or a seeded shuffle. The seed returned by the first
+  page is passed back unchanged, so later pages keep the same shuffle.
+- Each page asks for 50 rows, the core's maximum, and the controller stops after
+  500 collected rows. A "Load more" action appears only while the core reports
+  another page.
+- Rows are grouped by the availability the core reported: on this device,
+  available now, seen recently, and record only or no known source. Unknown
+  availability has its own label and sits in the last group instead of being
+  guessed.
+- Rows open the real publication details surface using the record ID, which is
+  a publication ID. The sample catalogue is no longer used for Explore, so no
+  Explore row carries a demo badge.
+- An unavailable core, an empty local index, a filtered empty result, and a
+  failed read each have their own state with an honest explanation and a retry
+  or publish action. No sample record is shown as a fallback.
+
+## 7. Verification
+
+Local gate on 2026-11-30:
 
 | Check | Result |
 |---|---|
@@ -170,13 +207,23 @@ Local gate on 2026-11-29:
 | `spotlessCheck` and `detekt` | Passed |
 | `:apps:androidApp:assembleDebug` | Passed |
 | `:apps:desktopApp:createDistributable` | Passed |
-| New Rust tests | No core changes in this slice; `identity_rpc` 7, `library_rpc` 7, and store `local_import` 7 remain |
-| Kotlin JVM tests | 118 passed, 0 failed across `core-client`, `ui`, and `presentation` |
-| New Kotlin tests | `CoreHostTest` 19 tests (6 publication); controller 30 tests (8 publication); `FormattingTest` 3 tests |
-| CycloneDX SBOM | 1,133 components (no dependency changes) |
-| Repository hygiene | Passed (398 files scanned) |
+| New Rust tests | No core changes in this slice; the Explore RPC keeps its existing core coverage |
+| Kotlin JVM tests | 127 passed, 0 failed across `core-client`, `ui`, and `presentation` |
+| New Kotlin tests | `CoreHostTest` 20 tests (2 Explore); controller 34 tests (4 Explore); `FormattingTest` 3 tests |
+| CycloneDX SBOM | 1,133 components |
+| Repository hygiene | Passed (400 files scanned) |
 
-## 7. Not verified
+Dependency note: RustSec published RUSTSEC-2026-0620 during this slice. It
+affects only the AVX-512 backend of `curve25519-dalek`. The direct 5.x copy was
+raised from 5.0.0 to 5.1.0. The remaining 4.1.3 copy is pinned by
+`libp2p 0.57.1 -> libp2p-noise 0.47 -> snow 0.10`, and no published libp2p or
+snow release moves it yet. This workspace builds with stable Rust for Windows
+x64 and Android arm64/x86_64 without an `avx512` backend `cfg` or
+`target-cpu=native`, so that backend cannot be selected. The scoped exception
+in `deny.toml` and `.cargo/audit.toml` records that reasoning and should be
+removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
+
+## 8. Not verified
 
 - No packaged desktop or Android run created a real identity in this slice. The
   DPAPI and Android Keystore paths compile but were not exercised at runtime.
@@ -203,11 +250,23 @@ Local gate on 2026-11-29:
   boundaries, and non-ASCII file names were not exercised through the UI.
 - Publishing a file, then unpublishing it, then re-importing the same bytes was
   not run end to end on a packaged build.
-- Explore, downloads, hosting, search, and network status still use demo data
+- Downloads, hosting, search, and network status still use demo data
   and remain labelled as samples.
+- No packaged desktop or Android run opened Explore against a running core. The
+  RPC, decoding, controller, and screen wiring are covered by tests, but the
+  screen was not exercised on a packaged build.
+- Explore is local-only, so remote discovery, provider failures, partial remote
+  coverage, and cross-peer results were not exercised at all.
+- Seeded shuffle across many pages, the 500-row cap, and large category counts
+  were not exercised against a populated local index.
+- Very large summaries and tags, non-ASCII titles, and tombstoned records were
+  not rendered in Explore on a packaged build.
+- The RUSTSEC-2026-0620 exception was assessed only against this workspace's
+  build settings. No owner or security review has approved it, and no
+  AVX-512-capable runtime was tested.
 
-## 8. Next slice
+## 9. Next slice
 
-Slice 4 replaces the Explore screen's demo catalogue with real published records
-read from the core, while keeping downloads, hosting, search, and network status
-labelled until their own slices land.
+Slice 5 replaces the downloads screen with real transfer state from the core,
+while hosting, search, and network status stay labelled until their own slices
+land.

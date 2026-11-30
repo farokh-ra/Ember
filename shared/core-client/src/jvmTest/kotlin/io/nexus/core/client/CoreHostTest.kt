@@ -1,6 +1,8 @@
 package io.nexus.core.client
 
 import io.nexus.core.api.CoreAvailability
+import io.nexus.core.api.ExploreMode
+import io.nexus.core.api.ExploreSource
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityStatus
 import io.nexus.core.api.ImportProgress
@@ -297,6 +299,72 @@ class CoreHostTest {
         }
 
     @Test
+    fun anExplorePageDecodesVerifiedLocalRecords() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events = listOf(coreStateEvent("ready")),
+                    explorePage = exploreResult(),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val page = host.explore(mode = ExploreMode.RECENT, limit = 20)
+
+                assertEquals(ExploreMode.RECENT, page.mode)
+                assertEquals(listOf(PublicationCategory.DOCUMENTS), page.categories.map { it.category })
+                assertEquals(2, page.categories[0].count)
+                assertEquals(1, page.items.size)
+                assertNull(page.nextCursor)
+                assertTrue(page.pageComplete)
+                assertEquals(9uL, page.seed)
+                val item = page.items[0]
+                assertEquals(PUBLICATION_ID, item.recordId)
+                assertEquals(LIBRARY_CONTENT_ID, item.contentId)
+                assertEquals(IDENTITY_ID, item.identityId)
+                assertEquals("Garden notes", item.title)
+                assertEquals(PublicationCategory.DOCUMENTS, item.category)
+                assertEquals(listOf("garden"), item.tags)
+                assertEquals(PublicationAvailability.LOCAL, item.availability)
+                assertEquals(ExploreSource.LOCAL, item.source)
+                assertFalse(item.cached)
+                assertTrue(item.verified)
+                val coverage = requireNotNull(page.coverage)
+                assertTrue(coverage.local)
+                assertFalse(coverage.distributed)
+                assertEquals(0, coverage.providersQueried)
+                assertTrue(coverage.mayBeIncomplete)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun exploreRejectsPagesLargerThanTheCoreAccepts() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                assertFailsWith<IllegalArgumentException> {
+                    host.explore(limit = CoreHost.MAX_EXPLORE_LIMIT + 1)
+                }
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
     fun aStoredPublicationDecodesItsDescription() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -558,6 +626,7 @@ class CoreHostTest {
         override fun loadOrCreate(): ByteArray = ByteArray(32) { 7 }
     }
 
+    @Suppress("LongParameterList")
     private class FakeBridge(
         private val events: List<ByteArray> = emptyList(),
         override val abiVersion: Int = NativeCoreClient.ABI_VERSION,
@@ -565,6 +634,7 @@ class CoreHostTest {
         private val libraryEntries: List<CborValue> = emptyList(),
         private val publicationEntries: List<CborValue> = emptyList(),
         private val publicationDetail: CborValue? = null,
+        private val explorePage: CborValue? = null,
     ) : NativeBridge {
         override val version: String = "0.1.0-test"
 
@@ -637,7 +707,8 @@ class CoreHostTest {
         }
 
         private fun resultFor(methodId: Int): CborValue =
-            publicationResultFor(methodId)
+            exploreResultFor(methodId)
+                ?: publicationResultFor(methodId)
                 ?: when (methodId) {
                     CoreHost.IDENTITY_STATUS_METHOD_ID -> {
                         if (created) {
@@ -675,6 +746,13 @@ class CoreHostTest {
                         CborValue.textMap("protocol_version" to CborValue.Text("1.0"))
                     }
                 }
+
+        private fun exploreResultFor(methodId: Int): CborValue? =
+            if (methodId == CoreHost.EXPLORE_METHOD_ID) {
+                explorePage ?: exploreResult()
+            } else {
+                null
+            }
 
         private fun publicationResultFor(methodId: Int): CborValue? =
             when (methodId) {
@@ -847,6 +925,65 @@ class CoreHostTest {
                 "availability" to CborValue.Text("local"),
                 "signature_verified" to CborValue.Bool(true),
                 "preview" to publicationPreview(),
+            )
+
+        private fun exploreCoverage(): CborValue =
+            CborValue.textMap(
+                "label" to CborValue.Text("Local verified index"),
+                "local" to CborValue.Bool(true),
+                "cached" to CborValue.Bool(false),
+                "distributed" to CborValue.Bool(false),
+                "complete" to CborValue.Bool(false),
+                "may_be_incomplete" to CborValue.Bool(true),
+                "providers_queried" to CborValue.Unsigned(0u),
+                "providers_succeeded" to CborValue.Unsigned(0u),
+                "providers_failed" to CborValue.Unsigned(0u),
+                "providers_timed_out" to CborValue.Unsigned(0u),
+                "providers_unsupported" to CborValue.Unsigned(0u),
+                "indexed_at_ms" to CborValue.Null,
+                "deadline_ms" to CborValue.Unsigned(2_000u),
+                "notes" to CborValue.Array(listOf(CborValue.Text("networking_disabled"))),
+            )
+
+        private fun exploreItem(): CborValue =
+            CborValue.textMap(
+                "kind" to CborValue.Text("publication"),
+                "record_id" to CborValue.Text(PUBLICATION_ID),
+                "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                "identity_id" to CborValue.Text(IDENTITY_ID),
+                "title" to CborValue.Text("Garden notes"),
+                "summary" to CborValue.Text("Notes for the garden plan."),
+                "category" to CborValue.Text("documents"),
+                "tags" to CborValue.Array(listOf(CborValue.Text("garden"))),
+                "revision" to CborValue.Unsigned(1u),
+                "published_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "updated_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "availability" to CborValue.Text("local"),
+                "source" to CborValue.Text("local"),
+                "cached" to CborValue.Bool(false),
+                "rank" to CborValue.Unsigned(0u),
+                "conflicts" to CborValue.Array(emptyList()),
+                "same_content_count" to CborValue.Unsigned(1u),
+                "verified" to CborValue.Bool(true),
+            )
+
+        private fun exploreResult(): CborValue =
+            CborValue.textMap(
+                "mode" to CborValue.Text("recent"),
+                "categories" to
+                    CborValue.Array(
+                        listOf(
+                            CborValue.textMap(
+                                "category" to CborValue.Text("documents"),
+                                "count" to CborValue.Unsigned(2u),
+                            ),
+                        ),
+                    ),
+                "results" to CborValue.Array(listOf(exploreItem())),
+                "seed" to CborValue.Unsigned(9u),
+                "next_cursor" to CborValue.Null,
+                "page_complete" to CborValue.Bool(true),
+                "coverage" to exploreCoverage(),
             )
 
         private fun publishedEvent(

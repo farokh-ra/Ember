@@ -2,6 +2,13 @@ package io.nexus.core.client
 
 import io.nexus.core.api.CoreAvailability
 import io.nexus.core.api.CoreStatus
+import io.nexus.core.api.ExploreCategoryCount
+import io.nexus.core.api.ExploreCoverage
+import io.nexus.core.api.ExploreGateway
+import io.nexus.core.api.ExploreItem
+import io.nexus.core.api.ExploreMode
+import io.nexus.core.api.ExplorePage
+import io.nexus.core.api.ExploreSource
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityGateway
 import io.nexus.core.api.IdentityStatus
@@ -53,6 +60,7 @@ public class CoreHost(
 ) : IdentityGateway,
     LibraryGateway,
     PublicationGateway,
+    ExploreGateway,
     AutoCloseable {
     private val mutableStatus = MutableStateFlow(CoreStatus.unavailable())
     private val mutableIdentityStatus = MutableStateFlow(IdentityStatus.unavailable())
@@ -324,6 +332,42 @@ public class CoreHost(
         return decodePublicationPage(invoke(PUBLICATION_LIST_METHOD_ID, params))
     }
 
+    /**
+     * Runs one local Explore query.
+     *
+     * The core reads its verified local index. It does not contact a provider
+     * or a peer, because networking stays disabled in this build.
+     */
+    override suspend fun explore(
+        mode: ExploreMode,
+        category: PublicationCategory?,
+        seed: ULong?,
+        cursor: String?,
+        limit: Int,
+    ): ExplorePage {
+        require(limit in 1..MAX_EXPLORE_LIMIT) { "limit must be between 1 and $MAX_EXPLORE_LIMIT" }
+        val params =
+            mutableListOf<Pair<String, CborValue>>(
+                "mode" to CborValue.Text(mode.wire),
+                "limit" to CborValue.unsigned(limit.toLong()),
+            )
+        if (category != null) {
+            params += "category" to CborValue.Text(category.wire)
+        }
+        if (seed != null) {
+            params += "seed" to CborValue.Unsigned(seed)
+        }
+        if (cursor != null) {
+            params += "cursor" to CborValue.Text(cursor)
+        }
+        return decodeExplorePage(
+            invoke(
+                EXPLORE_METHOD_ID,
+                CborValue.Map(params.map { (key, value) -> CborValue.Text(key) to value }),
+            ),
+        )
+    }
+
     /** Reads one stored publication, or null when the core does not know it. */
     override suspend fun publication(publicationId: String): LocalPublication? {
         if (!isStarted) {
@@ -477,6 +521,72 @@ public class CoreHost(
             supported = value.boolean("supported") ?: false,
             autoExecute = value.boolean("auto_execute") ?: false,
             reason = value.text("reason") ?: "unsupported_format",
+        )
+
+    private fun decodeExplorePage(value: CborValue): ExplorePage {
+        val categories =
+            (value.mapGet("categories") as? CborValue.Array)?.values.orEmpty().mapNotNull { entry ->
+                val category = entry.text("category") ?: return@mapNotNull null
+                ExploreCategoryCount(
+                    category = PublicationCategory.fromWire(category),
+                    count = entry.unsigned("count")?.toInt() ?: 0,
+                )
+            }
+        val items =
+            (value.mapGet("results") as? CborValue.Array)?.values.orEmpty().mapNotNull(::decodeExploreItem)
+        val coverage = (value.mapGet("coverage") as? CborValue.Map)?.let(::decodeExploreCoverage)
+        return ExplorePage(
+            mode = ExploreMode.fromWire(value.text("mode")),
+            categories = categories,
+            items = items,
+            seed = (value.mapGet("seed") as? CborValue.Unsigned)?.value ?: 0uL,
+            nextCursor = value.text("next_cursor"),
+            pageComplete = value.boolean("page_complete") ?: true,
+            coverage = coverage,
+        )
+    }
+
+    private fun decodeExploreItem(value: CborValue): ExploreItem? {
+        val recordId = value.text("record_id")
+        val title = value.text("title")
+        if (recordId == null || title == null) {
+            return null
+        }
+        return ExploreItem(
+            recordId = recordId,
+            contentId = value.text("content_id"),
+            identityId = value.text("identity_id").orEmpty(),
+            title = title,
+            summary = value.text("summary").orEmpty(),
+            category = value.text("category")?.let(PublicationCategory::fromWire),
+            tags = (value.mapGet("tags") as? CborValue.Array)?.values.orEmpty().mapNotNull { it.asText() },
+            revision = value.unsigned("revision") ?: 1L,
+            publishedAtEpochMillis = value.unsigned("published_at_ms") ?: 0L,
+            updatedAtEpochMillis = value.unsigned("updated_at_ms") ?: 0L,
+            availability = PublicationAvailability.fromWire(value.text("availability")),
+            source = ExploreSource.fromWire(value.text("source")),
+            cached = value.boolean("cached") ?: false,
+            sameContentCount = value.unsigned("same_content_count")?.toInt() ?: 0,
+            verified = value.boolean("verified") ?: false,
+        )
+    }
+
+    private fun decodeExploreCoverage(value: CborValue): ExploreCoverage =
+        ExploreCoverage(
+            label = value.text("label").orEmpty(),
+            local = value.boolean("local") ?: false,
+            cached = value.boolean("cached") ?: false,
+            distributed = value.boolean("distributed") ?: false,
+            complete = value.boolean("complete") ?: false,
+            mayBeIncomplete = value.boolean("may_be_incomplete") ?: true,
+            providersQueried = value.unsigned("providers_queried")?.toInt() ?: 0,
+            providersSucceeded = value.unsigned("providers_succeeded")?.toInt() ?: 0,
+            providersFailed = value.unsigned("providers_failed")?.toInt() ?: 0,
+            providersTimedOut = value.unsigned("providers_timed_out")?.toInt() ?: 0,
+            providersUnsupported = value.unsigned("providers_unsupported")?.toInt() ?: 0,
+            indexedAtEpochMillis = value.unsigned("indexed_at_ms"),
+            deadlineMillis = value.unsigned("deadline_ms") ?: 0L,
+            notes = (value.mapGet("notes") as? CborValue.Array)?.values.orEmpty().mapNotNull { it.asText() },
         )
 
     private suspend fun refreshIdentityStatusQuietly() {
@@ -647,6 +757,12 @@ public class CoreHost(
 
         /** Largest page the core accepts for `publication.list_local`. */
         public const val MAX_PUBLICATION_LIMIT: Int = 100
+
+        /** `discovery.explore` method ID. */
+        public const val EXPLORE_METHOD_ID: Int = 0x0701
+
+        /** Largest page the core accepts for `discovery.explore`. */
+        public const val MAX_EXPLORE_LIMIT: Int = 50
 
         /** Largest file the streaming import API accepts (4 GiB). */
         public const val MAX_IMPORT_BYTES: Long = 4L * 1024L * 1024L * 1024L

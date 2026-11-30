@@ -6,6 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.nexus.core.api.CoreStatus
+import io.nexus.core.api.ExploreCategoryCount
+import io.nexus.core.api.ExploreCoverage
+import io.nexus.core.api.ExploreGateway
+import io.nexus.core.api.ExploreItem
+import io.nexus.core.api.ExploreMode
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityGateway
 import io.nexus.core.api.IdentityStatus
@@ -40,7 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
  * lifecycle. Screens that still render demo content read it only to report the
  * real core state; they never infer availability from demo data.
  */
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LongParameterList")
 public class NexusAppController(
     private val themeStore: ThemeStore,
     initialState: NexusAppState? = null,
@@ -48,6 +53,7 @@ public class NexusAppController(
     private val identityGateway: IdentityGateway? = null,
     private val libraryGateway: LibraryGateway? = null,
     private val publicationGateway: PublicationGateway? = null,
+    private val exploreGateway: ExploreGateway? = null,
 ) {
     public var state: NexusAppState by mutableStateOf(
         initialState ?: NexusAppState.initial(themeMode = themeStore.load()),
@@ -119,6 +125,46 @@ public class NexusAppController(
     /** Short, non-sensitive reason the last publication listing failed. */
     public var publicationsError: String? by mutableStateOf(null)
         private set
+
+    /** Verified records in the current Explore page set. */
+    public var exploreItems: List<ExploreItem> by mutableStateOf(emptyList())
+        private set
+
+    /** Honest coverage for the last Explore page, or null before the first read. */
+    public var exploreCoverage: ExploreCoverage? by mutableStateOf(null)
+        private set
+
+    /** Category counts reported with the first Explore page. */
+    public var exploreCategories: List<ExploreCategoryCount> by mutableStateOf(emptyList())
+        private set
+
+    /** Ordering currently requested from the core. */
+    public var exploreMode: ExploreMode by mutableStateOf(ExploreMode.RECENT)
+        private set
+
+    /** Category filter currently requested from the core, or null for all. */
+    public var exploreCategory: PublicationCategory? by mutableStateOf(null)
+        private set
+
+    /** True while an Explore page is being read. */
+    public var exploreLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** True once an Explore read finished, successfully or not. */
+    public var exploreLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last Explore read failed, or null. */
+    public var exploreError: String? by mutableStateOf(null)
+        private set
+
+    /** True when the core reported another Explore page. */
+    public var exploreHasMore: Boolean by mutableStateOf(false)
+        private set
+
+    private var exploreSeed: ULong? = null
+    private var exploreNextCursor: String? = null
+    private var exploreRequest: Int = 0
 
     /** Imported file chosen on the publish screen, or null. */
     public var publishSelection: LocalImport? by mutableStateOf(null)
@@ -350,6 +396,90 @@ public class NexusAppController(
     }
 
     /**
+     * Reads the first Explore page from the local verified index.
+     *
+     * The core never contacts a provider, so this can only return records that
+     * are already stored or cached on this device.
+     */
+    public suspend fun refreshExplore() {
+        loadExplore(reset = true)
+    }
+
+    /** Reads the next Explore page when the core reported one. */
+    public suspend fun loadMoreExplore() {
+        if (exploreHasMore) {
+            loadExplore(reset = false)
+        }
+    }
+
+    /** Changes the Explore ordering and reloads from the first page. */
+    public suspend fun selectExploreMode(mode: ExploreMode) {
+        if (mode == exploreMode) {
+            return
+        }
+        exploreMode = mode
+        refreshExplore()
+    }
+
+    /** Changes the Explore category filter and reloads from the first page. */
+    public suspend fun selectExploreCategory(category: PublicationCategory?) {
+        if (category == exploreCategory) {
+            return
+        }
+        exploreCategory = category
+        refreshExplore()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun loadExplore(reset: Boolean) {
+        val gateway = exploreGateway
+        if (gateway == null) {
+            exploreError = "core_unavailable"
+            exploreLoaded = true
+            return
+        }
+        val request = ++exploreRequest
+        exploreLoading = true
+        exploreError = null
+        if (reset) {
+            exploreNextCursor = null
+            exploreSeed = null
+        }
+        try {
+            val page =
+                gateway.explore(
+                    mode = exploreMode,
+                    category = exploreCategory,
+                    seed = exploreSeed,
+                    cursor = exploreNextCursor,
+                    limit = EXPLORE_PAGE_SIZE,
+                )
+            if (request != exploreRequest) {
+                return
+            }
+            val collected = if (reset) page.items else exploreItems + page.items
+            exploreItems = collected.take(EXPLORE_MAX_ITEMS)
+            exploreSeed = page.seed
+            exploreNextCursor = page.nextCursor
+            exploreHasMore = page.nextCursor != null && exploreItems.size < EXPLORE_MAX_ITEMS
+            exploreCoverage = page.coverage
+            if (reset) {
+                exploreCategories = page.categories
+            }
+            exploreLoaded = true
+        } catch (_: Exception) {
+            if (request == exploreRequest) {
+                exploreError = "explore_unavailable"
+                exploreLoaded = true
+            }
+        } finally {
+            if (request == exploreRequest) {
+                exploreLoading = false
+            }
+        }
+    }
+
+    /**
      * Signs and stores the selected file, then refreshes both local lists.
      *
      * With networking disabled the record is stored and served only on this
@@ -396,6 +526,7 @@ public class NexusAppController(
                     publishSelection = null
                     refreshLibrary()
                     refreshPublications()
+                    refreshExplore()
                 }
 
                 is PublishResult.Failed -> {
@@ -450,6 +581,7 @@ public class NexusAppController(
             val result = gateway.unpublish(publicationId)
             if (result is UnpublishResult.Unpublished) {
                 refreshPublications()
+                refreshExplore()
                 openPublication(publicationId)
             } else {
                 unpublishFailed = true
@@ -508,6 +640,8 @@ public class NexusAppController(
         const val LIBRARY_MAX_ITEMS: Int = 500
         const val PUBLICATIONS_PAGE_SIZE: Int = 50
         const val PUBLICATIONS_MAX_ITEMS: Int = 500
+        const val EXPLORE_PAGE_SIZE: Int = 50
+        const val EXPLORE_MAX_ITEMS: Int = 500
         const val MAX_PUBLICATION_TAGS: Int = 10
     }
 }

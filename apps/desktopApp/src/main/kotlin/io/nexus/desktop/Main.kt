@@ -102,6 +102,7 @@ private fun desktopController(
         identityGateway = coreHost,
         libraryGateway = coreHost,
         publicationGateway = coreHost,
+        exploreGateway = coreHost,
     )
 
 /**
