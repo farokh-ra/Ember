@@ -24,6 +24,9 @@ public enum class PublicationCategory(
 public enum class PublicationAvailability(
     public val wire: String,
 ) {
+    /** No availability observation is known for this record. */
+    UNKNOWN("unknown"),
+
     /** Verified bytes are on this device and the record is serving. */
     LOCAL("local"),
 
@@ -41,9 +44,9 @@ public enum class PublicationAvailability(
     ;
 
     public companion object {
-        /** Parses a returned availability, defaulting to [RECORD_ONLY]. */
+        /** Parses a returned availability, defaulting to [UNKNOWN]. */
         public fun fromWire(value: String?): PublicationAvailability =
-            entries.firstOrNull { it.wire == value } ?: RECORD_ONLY
+            entries.firstOrNull { it.wire == value } ?: UNKNOWN
     }
 }
 
