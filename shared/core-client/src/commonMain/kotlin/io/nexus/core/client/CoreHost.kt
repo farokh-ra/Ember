@@ -2,6 +2,14 @@ package io.nexus.core.client
 
 import io.nexus.core.api.CoreAvailability
 import io.nexus.core.api.CoreStatus
+import io.nexus.core.api.DownloadEvent
+import io.nexus.core.api.DownloadGateway
+import io.nexus.core.api.DownloadPage
+import io.nexus.core.api.DownloadRecord
+import io.nexus.core.api.DownloadResult
+import io.nexus.core.api.DownloadSafety
+import io.nexus.core.api.DownloadSafetyCategory
+import io.nexus.core.api.DownloadState
 import io.nexus.core.api.ExploreCategoryCount
 import io.nexus.core.api.ExploreCoverage
 import io.nexus.core.api.ExploreGateway
@@ -32,8 +40,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -51,7 +62,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [bridgeFactory] is invoked once during [start] so a shell can load the
  * platform library lazily and stay usable when it is absent.
  */
-@Suppress("TooManyFunctions")
+@Suppress("TooManyFunctions", "LargeClass")
 public class CoreHost(
     private val bridgeFactory: () -> NativeBridge,
     private val config: NativeConfig,
@@ -61,14 +72,21 @@ public class CoreHost(
     LibraryGateway,
     PublicationGateway,
     ExploreGateway,
+    DownloadGateway,
     AutoCloseable {
     private val mutableStatus = MutableStateFlow(CoreStatus.unavailable())
     private val mutableIdentityStatus = MutableStateFlow(IdentityStatus.unavailable())
+    private val mutableDownloadEvents =
+        MutableSharedFlow<DownloadEvent>(extraBufferCapacity = DOWNLOAD_EVENT_BUFFER)
     private var client: NativeCoreClient? = null
     private var statusJob: Job? = null
     private var identityJob: Job? = null
+    private var downloadJob: Job? = null
     private var starting: Job? = null
     private var closed: Boolean = false
+
+    /** Download events pushed by the core. */
+    override val events: Flow<DownloadEvent> = mutableDownloadEvents.asSharedFlow()
 
     /** Current lifecycle status; safe to collect from UI code. */
     public val status: StateFlow<CoreStatus> = mutableStatus.asStateFlow()
@@ -153,6 +171,7 @@ public class CoreHost(
                 }
             }
         identityJob = scope.launch { collectIdentityEvents(created) }
+        downloadJob = scope.launch { collectDownloadEvents(created) }
         publish(created)
         refreshIdentityStatusQuietly()
     }
@@ -367,6 +386,132 @@ public class CoreHost(
             ),
         )
     }
+
+    /**
+     * Reads one page of stored download rows.
+     *
+     * A row is local metadata plus verified-prefix progress. Reading the list
+     * never contacts a peer.
+     */
+    override suspend fun list(
+        state: DownloadState?,
+        cursor: String?,
+        limit: Int,
+    ): DownloadPage {
+        require(limit in 1..MAX_DOWNLOAD_LIMIT) { "limit must be between 1 and $MAX_DOWNLOAD_LIMIT" }
+        val params =
+            mutableListOf<Pair<String, CborValue>>(
+                "limit" to CborValue.unsigned(limit.toLong()),
+            )
+        if (state != null) {
+            params += "state" to CborValue.Text(state.wire)
+        }
+        if (cursor != null) {
+            val offset = cursor.toULongOrNull() ?: throw IllegalArgumentException("cursor must be a page offset")
+            params += "cursor" to CborValue.Unsigned(offset)
+        }
+        return decodeDownloadPage(invoke(DOWNLOAD_LIST_METHOD_ID, paramMap(params)))
+    }
+
+    /**
+     * Starts a download from a publication or content ID.
+     *
+     * The core requires a running network and at least one already-connected
+     * source. With networking disabled it returns `network_unavailable`
+     * without creating a row.
+     */
+    override suspend fun start(
+        publicationId: String?,
+        contentId: String?,
+        sources: List<String>,
+        downloadId: String?,
+    ): DownloadResult {
+        val params = downloadSelectorParams(publicationId, contentId, sources)
+        if (downloadId != null) {
+            params += "download_id" to CborValue.Text(downloadId)
+        }
+        return downloadCommand(DOWNLOAD_START_METHOD_ID, params)
+    }
+
+    /** Resumes a stored transfer, optionally with different sources. */
+    override suspend fun resume(
+        downloadId: String,
+        publicationId: String?,
+        contentId: String?,
+        sources: List<String>,
+    ): DownloadResult {
+        val params = downloadSelectorParams(publicationId, contentId, sources)
+        params.add(0, "download_id" to CborValue.Text(downloadId))
+        return downloadCommand(DOWNLOAD_RESUME_METHOD_ID, params)
+    }
+
+    /** Asks a running transfer to stop and keep its verified chunks. */
+    override suspend fun pause(downloadId: String): DownloadResult =
+        downloadCommand(
+            DOWNLOAD_PAUSE_METHOD_ID,
+            mutableListOf("download_id" to CborValue.Text(downloadId)),
+        )
+
+    /** Stops a transfer, deleting its partial file unless [keepPartial]. */
+    override suspend fun cancel(
+        downloadId: String,
+        keepPartial: Boolean,
+    ): DownloadResult =
+        downloadCommand(
+            DOWNLOAD_CANCEL_METHOD_ID,
+            mutableListOf(
+                "download_id" to CborValue.Text(downloadId),
+                "keep_partial" to CborValue.Bool(keepPartial),
+            ),
+        )
+
+    /** Removes an incomplete row and its partial bytes. */
+    override suspend fun remove(downloadId: String): DownloadResult =
+        downloadCommand(
+            DOWNLOAD_REMOVE_METHOD_ID,
+            mutableListOf(
+                "download_id" to CborValue.Text(downloadId),
+                "confirmation" to CborValue.Bool(true),
+            ),
+        )
+
+    private fun paramMap(params: List<Pair<String, CborValue>>): CborValue.Map =
+        CborValue.Map(params.map { (key, value) -> CborValue.Text(key) to value })
+
+    private fun downloadSelectorParams(
+        publicationId: String?,
+        contentId: String?,
+        sources: List<String>,
+    ): MutableList<Pair<String, CborValue>> {
+        val params = mutableListOf<Pair<String, CborValue>>()
+        if (publicationId != null) {
+            params += "publication_id" to CborValue.Text(publicationId)
+        }
+        if (contentId != null) {
+            params += "content_id" to CborValue.Text(contentId)
+        }
+        if (sources.isNotEmpty()) {
+            params += "sources" to CborValue.Array(sources.map { CborValue.Text(it) })
+        }
+        return params
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    private suspend fun downloadCommand(
+        methodId: Int,
+        params: List<Pair<String, CborValue>>,
+    ): DownloadResult =
+        try {
+            val value = invoke(methodId, paramMap(params))
+            DownloadResult.Done(
+                downloadId = value.text("download_id").orEmpty(),
+                record = decodeDownloadRecord(value),
+            )
+        } catch (error: NexusException) {
+            DownloadResult.Failed(describe(error))
+        } catch (error: IllegalStateException) {
+            DownloadResult.Failed(CORE_UNAVAILABLE)
+        }
 
     /** Reads one stored publication, or null when the core does not know it. */
     override suspend fun publication(publicationId: String): LocalPublication? {
@@ -589,6 +734,149 @@ public class CoreHost(
             notes = (value.mapGet("notes") as? CborValue.Array)?.values.orEmpty().mapNotNull { it.asText() },
         )
 
+    private fun decodeDownloadPage(value: CborValue): DownloadPage {
+        val items =
+            (value.mapGet("items") as? CborValue.Array)
+                ?.values
+                .orEmpty()
+                .map { entry ->
+                    decodeDownloadRecord(entry)
+                        ?: throw NexusException.Decode("download entry is malformed")
+                }
+        val cursor = (value.mapGet("next_cursor") as? CborValue.Unsigned)?.value?.toString()
+        return DownloadPage(items = items, nextCursor = cursor)
+    }
+
+    @Suppress("ReturnCount")
+    private fun decodeDownloadRecord(value: CborValue?): DownloadRecord? {
+        if (value == null || value is CborValue.Null) {
+            return null
+        }
+        val downloadId = value.text("download_id") ?: return null
+        val contentId = value.text("content_id") ?: return null
+        val expectedSize = value.unsigned("expected_size") ?: return null
+        val state = DownloadState.fromWire(value.text("state")) ?: return null
+        return DownloadRecord(
+            downloadId = downloadId,
+            contentId = contentId,
+            displayName = value.text("display_name") ?: contentId,
+            expectedSize = expectedSize,
+            verifiedBytes = value.unsigned("verified_prefix") ?: 0L,
+            state = state,
+            sourcePeer = value.text("source_peer"),
+            lastError = value.text("last_error"),
+            createdAtEpochSeconds = value.unsigned("created_at") ?: 0L,
+            updatedAtEpochSeconds = value.unsigned("updated_at") ?: 0L,
+            safety = decodeDownloadSafety(value.mapGet("safety")) ?: DownloadSafety.unknown(),
+        )
+    }
+
+    private fun decodeDownloadSafety(value: CborValue?): DownloadSafety? {
+        if (value !is CborValue.Map) {
+            return null
+        }
+        return DownloadSafety(
+            category = DownloadSafetyCategory.fromWire(value.text("category")),
+            warn = value.boolean("warn") ?: true,
+            message = value.text("message").orEmpty(),
+            autoExecute = value.boolean("auto_execute") ?: false,
+            preview = value.text("preview") ?: "delegated",
+        )
+    }
+
+    private suspend fun collectDownloadEvents(current: NativeCoreClient) {
+        current.nativeEvents.collect { event ->
+            if (event.type.startsWith(DOWNLOAD_EVENT_PREFIX)) {
+                decodeDownloadEvent(event)?.let { decoded -> mutableDownloadEvents.tryEmit(decoded) }
+            }
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    private fun decodeDownloadEvent(event: NativeEvent): DownloadEvent? {
+        val data = event.data
+        val downloadId = data.text("download_id") ?: return null
+        return when (event.type) {
+            "download.started" -> {
+                DownloadEvent.Started(
+                    downloadId = downloadId,
+                    contentId = data.text("content_id").orEmpty(),
+                    totalBytes = data.unsigned("total_bytes") ?: 0L,
+                    totalChunks = data.unsigned("total_chunks")?.toInt() ?: 0,
+                    sourcePeer = data.text("source_peer"),
+                    sources = data.stringList("sources"),
+                    publicationId = data.text("publication_id"),
+                    displayName = data.text("display_name").orEmpty(),
+                    safety = decodeDownloadSafety(data.mapGet("safety")) ?: DownloadSafety.unknown(),
+                )
+            }
+
+            "download.progress" -> {
+                DownloadEvent.Progress(
+                    downloadId = downloadId,
+                    verifiedBytes = data.unsigned("verified_bytes") ?: 0L,
+                    totalBytes = data.unsigned("total_bytes") ?: 0L,
+                    rateBps = data.unsigned("rate_bps") ?: 0L,
+                    verifiedChunks = data.unsigned("verified_chunks")?.toInt() ?: 0,
+                    totalChunks = data.unsigned("total_chunks")?.toInt() ?: 0,
+                    sourcePeer = data.text("source_peer"),
+                )
+            }
+
+            "download.resumed" -> {
+                DownloadEvent.Resumed(
+                    downloadId = downloadId,
+                    contentId = data.text("content_id").orEmpty(),
+                    verifiedBytes = data.unsigned("verified_bytes") ?: 0L,
+                    totalBytes = data.unsigned("total_bytes") ?: 0L,
+                    totalChunks = data.unsigned("total_chunks")?.toInt() ?: 0,
+                    displayName = data.text("display_name").orEmpty(),
+                    safety = decodeDownloadSafety(data.mapGet("safety")) ?: DownloadSafety.unknown(),
+                )
+            }
+
+            "download.paused" -> {
+                DownloadEvent.Paused(
+                    downloadId = downloadId,
+                    verifiedBytes = data.unsigned("verified_bytes") ?: 0L,
+                    reason = data.text("reason").orEmpty(),
+                )
+            }
+
+            "download.completed" -> {
+                DownloadEvent.Completed(
+                    downloadId = downloadId,
+                    contentId = data.text("content_id").orEmpty(),
+                    sizeBytes = data.unsigned("size") ?: 0L,
+                    displayName = data.text("display_name").orEmpty(),
+                    safety = decodeDownloadSafety(data.mapGet("safety")) ?: DownloadSafety.unknown(),
+                )
+            }
+
+            "download.failed" -> {
+                val error = data.mapGet("error") as? CborValue.Map
+                DownloadEvent.Failed(
+                    downloadId = downloadId,
+                    code = error?.text("code") ?: "download_failed",
+                    message = error?.text("message"),
+                    verifiedBytes = data.unsigned("verified_bytes") ?: 0L,
+                )
+            }
+
+            "download.cancelled" -> {
+                DownloadEvent.Cancelled(downloadId, data.boolean("partial_kept") ?: false)
+            }
+
+            "download.removed" -> {
+                DownloadEvent.Removed(downloadId, data.boolean("removed") ?: false)
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
     private suspend fun refreshIdentityStatusQuietly() {
         try {
             refresh()
@@ -642,6 +930,8 @@ public class CoreHost(
         statusJob = null
         identityJob?.cancel()
         identityJob = null
+        downloadJob?.cancel()
+        downloadJob = null
         client?.close()
         client = null
         mutableStatus.value = CoreStatus.unavailable()
@@ -728,6 +1018,9 @@ public class CoreHost(
 
     private fun CborValue.asText(): String? = (this as? CborValue.Text)?.value
 
+    private fun CborValue.stringList(key: String): List<String> =
+        (mapGet(key) as? CborValue.Array)?.values.orEmpty().mapNotNull { it.asText() }
+
     private fun CborValue.errorCode(): String? = (mapGet("error") as? CborValue.Map)?.let { it.text("code") }
 
     public companion object {
@@ -764,6 +1057,27 @@ public class CoreHost(
         /** Largest page the core accepts for `discovery.explore`. */
         public const val MAX_EXPLORE_LIMIT: Int = 50
 
+        /** `download.start` method ID. */
+        public const val DOWNLOAD_START_METHOD_ID: Int = 0x0801
+
+        /** `download.list` method ID. */
+        public const val DOWNLOAD_LIST_METHOD_ID: Int = 0x0802
+
+        /** `download.pause` method ID. */
+        public const val DOWNLOAD_PAUSE_METHOD_ID: Int = 0x0803
+
+        /** `download.resume` method ID. */
+        public const val DOWNLOAD_RESUME_METHOD_ID: Int = 0x0804
+
+        /** `download.cancel` method ID. */
+        public const val DOWNLOAD_CANCEL_METHOD_ID: Int = 0x0805
+
+        /** `download.remove` method ID. */
+        public const val DOWNLOAD_REMOVE_METHOD_ID: Int = 0x0806
+
+        /** Largest page the core accepts for `download.list`. */
+        public const val MAX_DOWNLOAD_LIMIT: Int = 100
+
         /** Largest file the streaming import API accepts (4 GiB). */
         public const val MAX_IMPORT_BYTES: Long = 4L * 1024L * 1024L * 1024L
 
@@ -775,5 +1089,7 @@ public class CoreHost(
         private const val IDENTITY_READY_EVENT: String = "identity.ready"
         private const val IDENTITY_LOCKED_EVENT: String = "identity.locked"
         private const val CORE_STATE_EVENT: String = "core.state"
+        private const val DOWNLOAD_EVENT_PREFIX: String = "download."
+        private const val DOWNLOAD_EVENT_BUFFER: Int = 64
     }
 }
