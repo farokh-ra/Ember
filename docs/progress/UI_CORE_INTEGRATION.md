@@ -1,7 +1,7 @@
-# UI and Core Integration: Slices 0-5 Evidence
+# UI and Core Integration: Slices 0-6 Evidence
 
-**Status:** slices 0-5 complete; slices 6-9 not started
-**Branch:** `feat/22-downloads`, PR targets `main`
+**Status:** slices 0-6 complete; slices 7-9 not started
+**Branch:** `feat/23-hosting`, PR targets `main`
 **Last updated:** 2026-11-30
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
@@ -18,7 +18,7 @@ the Rust core: the screens rendered demo data and the shells never created a
 | 3 | Publish and file details | Complete |
 | 4 | Explore from real published records | Complete |
 | 5 | Download start, pause, resume, cancel, and progress | Complete |
-| 6 | Hosting controls | Not started |
+| 6 | Hosting controls | Complete |
 | 7 | Search against real results | Not started |
 | 8 | Network status and settings from core state | Not started |
 | 9 | Packaged end-to-end flow on Windows, then Android | Not started |
@@ -232,24 +232,69 @@ Behaviour:
 - The safety block from the core is shown as an inert warning. Nothing is
   auto-executed; opening a completed file remains a user action.
 
-## 8. Verification
+## 8. Slice 6: hosting controls from core replica state
+
+| Change | Location |
+|---|---|
+| Typed replica state, blocked reason, hosting limits, hosting status, usage, record, page, result, event, and gateway contract | `shared/core-api/.../Replica.kt` |
+| Core-host `replica.add` (0x0901), `replica.list` (0x0902), `pause` (0x0903), `resume` (0x0904), `remove` (0x0905), `verify` (0x0906), `hosting.limits_get` (0x0907), `hosting.limits_set` (0x0908) with CBOR decoders | `shared/core-client/.../CoreHost.kt` |
+| Core-host `replica.*` and `hosting.limits_changed` event collection into a shared event flow | `shared/core-client/.../CoreHost.kt` |
+| Replica rows, usage, hosting policy, command guard, error mapping, and live event application | `shared/ui/.../NexusAppController.kt` |
+| Real Hosting screen with policy presets, usage summary, replica sections, and add-from-publications | `shared/ui/.../screens/HostedFilesScreen.kt` |
+| Loading replicas on core ready and applying `replicaEvents` live | `shared/ui/.../NexusApp.kt` |
+| Hosting copy and accurate global demo banner | `shared/ui/.../resources/NexusStrings.kt` |
+| Both shells pass the replica gateway | `apps/desktopApp/.../Main.kt`, `apps/androidApp/.../MainActivity.kt` |
+
+Behaviour:
+
+- The screen reads the core's replica rows through `replica.list`; it keeps no
+  replica state of its own. Each page asks for 50 rows and the controller stops
+  after 500 collected rows, following the text cursor the core returns.
+- Usage counts and verified storage come from the core's `usage` map. When a
+  local event changes a row before the next listing, the controller recomputes
+  the counts from the visible rows so the summary never contradicts the cards.
+- The hosting card shows the core's `serving_allowed` decision, the blocked
+  reason when serving is refused, and the persisted limits. Upload presets are
+  0, 1, 5, and 10 MiB/s; an unlisted stored value is shown as the current custom
+  limit instead of being silently rewritten.
+- Metered and battery controls persist a policy. The screen states plainly that
+  this build neither detects the network type nor reports a battery level, so
+  those two gates cannot trigger yet. The core still evaluates and reports them.
+- Rows are grouped as active, paused, and failed. Pause, resume, verify again,
+  and stop hosting call the core. Stopping asks for confirmation and explains
+  that the signed record and other peers' copies are unchanged. The core
+  requires `confirmation = true` for add and remove, which the gateway sends.
+- Hosting is always an explicit action: the "Available to host" section lists
+  local publications that are not hosted yet, excluding tombstoned records, and
+  each entry runs the core's full local verification before a replica becomes
+  active.
+- Networking is disabled in both shells. A replica added offline is verified and
+  stored locally with `announced = false`; the core may still report
+  `serving = true` because its serving policy ignores networking. The screen
+  never claims that a peer was told about a replica or can fetch it, and the
+  status badge reads "Verified, not announced" in that case.
+- Live `replica.*` and `hosting.limits_changed` events update the visible rows
+  and the policy immediately; the next listing replaces them with authoritative
+  counts.
+
+## 9. Verification
 
 Local gate on 2026-11-30:
 
 | Check | Result |
 |---|---|
-| `.\scripts\build.ps1 -WithDependencyScan` | Passed |
+| `.\scripts\build.ps1 -SkipNative -WithDependencyScan` | Passed |
 | Rust tests | 397 passed, 0 failed |
 | `cargo fmt`, `cargo clippy -D warnings`, `cargo deny`, `cargo audit` | Passed |
-| Native builds | Windows x64 DLL, Android arm64-v8a and x86_64 `.so`; 19 required exports present |
+| Native builds | Not rebuilt in this gate (`-SkipNative`); this slice changes no Rust, FFI, or native surface |
 | `spotlessCheck` and `detekt` | Passed |
 | `:apps:androidApp:assembleDebug` | Passed |
 | `:apps:desktopApp:createDistributable` | Passed |
-| New Rust tests | No core changes in this slice; the download RPCs and events keep their existing core coverage |
-| Kotlin JVM tests | 137 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
-| New Kotlin tests | `CoreHostTest` 24 tests (6 Download); controller 40 tests (6 Download); `FormattingTest` 3 tests |
-| CycloneDX SBOM | 1,176 components |
-| Repository hygiene | Passed (401 files scanned) |
+| New Rust tests | No core changes in this slice; the replica and hosting RPCs and events keep their existing core coverage |
+| Kotlin JVM tests | 148 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
+| New Kotlin tests | `CoreHostTest` 29 tests (5 Replica/Hosting); `NexusAppControllerTest` 46 tests (6 Hosting) |
+| CycloneDX SBOM | 1,176 components (399 Rust, 777 Maven) |
+| Repository hygiene | Passed (402 files scanned) |
 
 Dependency note: RustSec published RUSTSEC-2026-0620 during this slice. It
 affects only the AVX-512 backend of `curve25519-dalek`. The direct 5.x copy was
@@ -261,7 +306,7 @@ x64 and Android arm64/x86_64 without an `avx512` backend `cfg` or
 in `deny.toml` and `.cargo/audit.toml` records that reasoning and should be
 removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
 
-## 9. Not verified
+## 10. Not verified
 
 - No packaged desktop or Android run created a real identity in this slice. The
   DPAPI and Android Keystore paths compile but were not exercised at runtime.
@@ -288,8 +333,23 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   boundaries, and non-ASCII file names were not exercised through the UI.
 - Publishing a file, then unpublishing it, then re-importing the same bytes was
   not run end to end on a packaged build.
-- Hosting, search, and network status still use demo data and remain labelled as
-  samples.
+- Search and network status still use demo data and remain labelled as samples.
+- Hosting reads real core replica rows, but no packaged desktop or Android run
+  opened the screen against a running core. The RPC, decoding, controller, and
+  screen wiring are covered by tests only.
+- No replica was added, paused, resumed, verified, or removed against a running
+  packaged core. Both shells keep networking disabled, so the only reachable
+  outcome is a locally verified, unannounced replica.
+- The metered-network and low-battery serving gates are covered by fakes and core
+  tests. This build reports neither network type nor battery level, so neither
+  gate can trigger through the UI.
+- Announcement, peer serving, and peer fetch were not exercised, because
+  discovery and transfer remain off.
+- No Android device or emulator was used for hosting, and the hosting screen was
+  not tested through activity recreation or process death.
+- Large replica counts (near the 500-row controller cap), stale cursors while a
+  replica is removed, and a replica failing verification mid-listing were not
+  exercised against a populated local index.
 - Downloads read stored core rows, but no packaged desktop or Android run opened
   the screen against a running core. The RPC, decoding, controller, and screen
   wiring are covered by tests only.
@@ -312,9 +372,9 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   build settings. No owner or security review has approved it, and no
   AVX-512-capable runtime was tested.
 
-## 10. Next slice
+## 11. Next slice
 
-Slice 6 replaces the hosting screen with real serving state from the core, while
-search and network status stay labelled until their own slices land. Downloads
-keep networking disabled, so no transfer can start until discovery and transfer
-sources are wired.
+Slice 7 replaces search and network status with real core state, or wires the
+first discovery path, depending on the agreed order. Hosting keeps networking
+disabled, so no replica is announced and no peer fetches a hosted file until
+discovery and transfer sources are wired.

@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
                                     publicationGateway = coreHost,
                                     exploreGateway = coreHost,
                                     downloadGateway = coreHost,
+                                    replicaGateway = coreHost,
                                 )
                             },
                         ),
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
                         publicationGateway = coreHost,
                         exploreGateway = coreHost,
                         downloadGateway = coreHost,
+                        replicaGateway = coreHost,
                     )
                 }
 

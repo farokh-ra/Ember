@@ -104,6 +104,7 @@ private fun desktopController(
         publicationGateway = coreHost,
         exploreGateway = coreHost,
         downloadGateway = coreHost,
+        replicaGateway = coreHost,
     )
 
 /**
