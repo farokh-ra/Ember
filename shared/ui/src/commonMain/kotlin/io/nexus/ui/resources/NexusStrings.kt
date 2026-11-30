@@ -135,20 +135,33 @@ public interface NexusStrings {
     // Explore.
     public val exploreTitle: String
     public val exploreSubtitle: String
-    public val exploreCoverage: String
     public val exploreCategories: String
+    public val exploreCategoryCount: (String, Int) -> String
     public val explorePublishPreview: String
     public val exploreAvailableSection: String
     public val exploreSeenSection: String
+    public val exploreLocalSection: String
     public val exploreRecordSection: String
     public val exploreEmptyFilterTitle: String
     public val exploreEmptyFilterBody: String
     public val exploreDemoNotice: String
-    public val exploreCoverageOffline: String
-    public val exploreCoveragePartial: String
-    public val exploreShowing: (Int, Int) -> String
     public val exploreLoadMore: String
     public val exploreStatusGuideTitle: String
+    public val exploreLocalOnlyTitle: String
+    public val exploreLocalOnlyBody: String
+    public val exploreCoverageLocalOnly: String
+    public val exploreOrderLabel: String
+    public val exploreModeRecent: String
+    public val exploreModeRandom: String
+    public val exploreLoadingTitle: String
+    public val exploreLoadingBody: String
+    public val exploreEmptyTitle: String
+    public val exploreEmptyBody: String
+    public val exploreUnavailableTitle: String
+    public val exploreUnavailableBody: String
+    public val exploreErrorTitle: String
+    public val exploreErrorBody: String
+    public val exploreRetry: String
     public val categoryAll: String
     public val categoryDocuments: String
     public val categoryMedia: String
@@ -156,11 +169,13 @@ public interface NexusStrings {
     public val categoryOther: String
 
     // Status vocabulary.
+    public val availabilityUnknown: String
     public val availabilityAvailableNow: String
     public val availabilitySeenRecently: String
     public val availabilityNoKnownSource: String
     public val availabilityRecordOnly: String
     public val availabilityUnpublished: String
+    public val availabilityUnknownDefinition: String
     public val availabilityAvailableNowDefinition: String
     public val availabilitySeenRecentlyDefinition: String
     public val availabilityNoKnownSourceDefinition: String
@@ -750,37 +765,52 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val exploreTitle: String = "Explore"
     override val exploreSubtitle: String =
-        "Browse discovered records by category. Explore is not a popularity feed."
-    override val exploreCoverage: String = "Demo index · sample records · freshness: sample data"
+        "Browse verified local records by category. Explore is not a popularity feed."
     override val exploreCategories: String = "Filter by category"
+    override val exploreCategoryCount: (String, Int) -> String = { name, count -> "$name ($count)" }
     override val explorePublishPreview: String = "Preview the publish screen"
     override val exploreAvailableSection: String = "Available now"
     override val exploreSeenSection: String = "Seen recently"
     override val exploreRecordSection: String = "Record only and no known source"
-    override val exploreEmptyFilterTitle: String = "No demo records in this filter"
-    override val exploreEmptyFilterBody: String = "Choose another category or switch the preview state."
+    override val exploreEmptyFilterTitle: String = "No records in this category"
+    override val exploreEmptyFilterBody: String = "Choose another category or show all records."
     override val exploreDemoNotice: String =
         "All records are sample data. Availability is simulated and is not a live observation."
-    override val exploreCoverageOffline: String =
-        "Offline · cached local sample data only · network records may be missing"
-    override val exploreCoveragePartial: String =
-        "Partial coverage · some index providers are unavailable · results may be incomplete"
-    override val exploreShowing: (Int, Int) -> String = { shown, total ->
-        "Showing $shown of $total sample records"
-    }
     override val exploreLoadMore: String = "Load more records"
     override val exploreStatusGuideTitle: String = "Status terms"
+    override val exploreLocalSection: String = "On this device"
+    override val exploreLocalOnlyTitle: String = "Local records only"
+    override val exploreLocalOnlyBody: String =
+        "Explore reads this device's verified index. Networking is disabled, " +
+            "so no remote record is discovered or fetched."
+    override val exploreCoverageLocalOnly: String = "Local index only. Remote discovery is disabled."
+    override val exploreOrderLabel: String = "Order"
+    override val exploreModeRecent: String = "Newest"
+    override val exploreModeRandom: String = "Shuffle"
+    override val exploreLoadingTitle: String = "Reading local records"
+    override val exploreLoadingBody: String = "The core is reading its verified index on this device."
+    override val exploreEmptyTitle: String = "Nothing published yet"
+    override val exploreEmptyBody: String = "Publish a file from your library to see it here."
+    override val exploreUnavailableTitle: String = "Local core is not running"
+    override val exploreUnavailableBody: String =
+        "Explore needs the local core. No records can be read until it starts."
+    override val exploreErrorTitle: String = "Explore could not be read"
+    override val exploreErrorBody: String = "The local index did not answer. Try again."
+    override val exploreRetry: String = "Try again"
     override val categoryAll: String = "All"
     override val categoryDocuments: String = "Documents"
     override val categoryMedia: String = "Media"
     override val categoryArchives: String = "Archives"
     override val categoryOther: String = "Other"
 
+    override val availabilityUnknown: String = "Unknown"
     override val availabilityAvailableNow: String = "Available now"
     override val availabilitySeenRecently: String = "Seen recently"
     override val availabilityNoKnownSource: String = "No known source"
     override val availabilityRecordOnly: String = "Record only"
     override val availabilityUnpublished: String = "Unpublished by uploader"
+    override val availabilityUnknownDefinition: String =
+        "No availability observation is known for this record."
     override val availabilityAvailableNowDefinition: String =
         "At least one source recently proved it can serve this content."
     override val availabilitySeenRecentlyDefinition: String =

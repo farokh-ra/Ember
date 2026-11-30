@@ -90,6 +90,7 @@ public fun NexusApp(
         if (coreStatus.isReady) {
             controller.refreshLibrary()
             controller.refreshPublications()
+            controller.refreshExplore()
         }
     }
 
@@ -280,10 +281,20 @@ private fun NexusScreenHost(
 
         AppDestination.Explore -> {
             ExploreScreen(
-                scenario = scenario,
-                network = network,
-                onScenarioChange = onScenarioChange,
-                onNetworkChange = onNetworkChange,
+                coreReady = LocalCoreStatus.current.isReady,
+                items = controller.exploreItems,
+                categories = controller.exploreCategories,
+                coverage = controller.exploreCoverage,
+                loading = controller.exploreLoading,
+                loaded = controller.exploreLoaded,
+                error = controller.exploreError,
+                mode = controller.exploreMode,
+                category = controller.exploreCategory,
+                hasMore = controller.exploreHasMore,
+                onModeChange = { mode -> scope.launch { controller.selectExploreMode(mode) } },
+                onCategoryChange = { category -> scope.launch { controller.selectExploreCategory(category) } },
+                onLoadMore = { scope.launch { controller.loadMoreExplore() } },
+                onRetry = { scope.launch { controller.refreshExplore() } },
                 onOpenFile = { recordId -> controller.navigateTo(AppDestination.FileDetails(recordId)) },
                 onOpenPublish = { controller.navigateTo(AppDestination.Publish) },
             )

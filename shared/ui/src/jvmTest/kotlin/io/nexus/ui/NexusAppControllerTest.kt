@@ -2,6 +2,13 @@ package io.nexus.ui
 
 import io.nexus.core.api.CoreAvailability
 import io.nexus.core.api.CoreStatus
+import io.nexus.core.api.ExploreCategoryCount
+import io.nexus.core.api.ExploreCoverage
+import io.nexus.core.api.ExploreGateway
+import io.nexus.core.api.ExploreItem
+import io.nexus.core.api.ExploreMode
+import io.nexus.core.api.ExplorePage
+import io.nexus.core.api.ExploreSource
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityGateway
 import io.nexus.core.api.IdentityStatus
@@ -379,6 +386,85 @@ class NexusAppControllerTest {
         }
 
     @Test
+    fun exploreLoadsEveryPageAndKeepsCoverage() =
+        runBlocking {
+            val gateway =
+                FakeExploreGateway(
+                    pages =
+                        mutableListOf(
+                            explorePage(listOf(exploreItem("a"), exploreItem("b")), nextCursor = "p1"),
+                            explorePage(listOf(exploreItem("c")), nextCursor = null),
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), exploreGateway = gateway)
+
+            controller.refreshExplore()
+
+            assertEquals(2, controller.exploreItems.size)
+            assertTrue(controller.exploreLoaded)
+            assertNull(controller.exploreError)
+            assertFalse(controller.exploreLoading)
+            assertTrue(controller.exploreHasMore)
+            assertEquals(ExploreMode.RECENT, gateway.lastMode)
+            assertEquals(1, gateway.calls)
+            assertEquals(PublicationCategory.DOCUMENTS, controller.exploreCategories.single().category)
+            assertEquals(2, controller.exploreCategories.single().count)
+
+            controller.loadMoreExplore()
+
+            assertEquals(3, controller.exploreItems.size)
+            assertEquals("p1", gateway.lastCursor)
+            assertFalse(controller.exploreHasMore)
+            assertEquals(2, gateway.calls)
+            assertEquals("Local verified index", controller.exploreCoverage?.label)
+        }
+
+    @Test
+    fun changingExploreModeOrCategoryRestartsFromTheFirstPage() =
+        runBlocking {
+            val gateway = FakeExploreGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), exploreGateway = gateway)
+
+            controller.selectExploreMode(ExploreMode.RANDOM)
+            controller.selectExploreCategory(PublicationCategory.DOCUMENTS)
+
+            assertEquals(ExploreMode.RANDOM, controller.exploreMode)
+            assertEquals(PublicationCategory.DOCUMENTS, controller.exploreCategory)
+            assertEquals(ExploreMode.RANDOM, gateway.lastMode)
+            assertEquals(PublicationCategory.DOCUMENTS, gateway.lastCategory)
+            assertNull(gateway.lastCursor)
+            assertEquals(2, gateway.calls)
+        }
+
+    @Test
+    fun anExploreFailureIsReportedWithoutThrowing() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    exploreGateway = FakeExploreGateway(fail = true),
+                )
+
+            controller.refreshExplore()
+
+            assertEquals("explore_unavailable", controller.exploreError)
+            assertTrue(controller.exploreLoaded)
+            assertFalse(controller.exploreLoading)
+            assertTrue(controller.exploreItems.isEmpty())
+        }
+
+    @Test
+    fun exploreWithoutAGatewayReportsCoreUnavailable() =
+        runBlocking {
+            val controller = NexusAppController(InMemoryThemeStore())
+
+            controller.refreshExplore()
+
+            assertEquals("core_unavailable", controller.exploreError)
+            assertTrue(controller.exploreLoaded)
+        }
+
+    @Test
     fun publishingWithoutASelectionFails() =
         runBlocking {
             val gateway = FakePublicationGateway()
@@ -587,6 +673,38 @@ class NexusAppControllerTest {
         }
     }
 
+    private class FakeExploreGateway(
+        private val pages: MutableList<ExplorePage> = mutableListOf(explorePage(emptyList())),
+        private val fail: Boolean = false,
+    ) : ExploreGateway {
+        var calls: Int = 0
+            private set
+        var lastMode: ExploreMode? = null
+            private set
+        var lastCategory: PublicationCategory? = null
+            private set
+        var lastCursor: String? = null
+            private set
+
+        override suspend fun explore(
+            mode: ExploreMode,
+            category: PublicationCategory?,
+            seed: ULong?,
+            cursor: String?,
+            limit: Int,
+        ): ExplorePage {
+            calls++
+            lastMode = mode
+            lastCategory = category
+            lastCursor = cursor
+            if (fail) {
+                error("explore failed")
+            }
+            val index = cursor?.removePrefix("p")?.toIntOrNull() ?: 0
+            return pages.getOrElse(index) { pages.last() }
+        }
+    }
+
     private class FakeImportSource : ImportSource {
         override val displayName: String = "notes.txt"
 
@@ -620,3 +738,57 @@ class NexusAppControllerTest {
             }
     }
 }
+
+private fun exploreItem(name: String): ExploreItem =
+    ExploreItem(
+        recordId = "pub-$name",
+        contentId = "content-$name",
+        identityId = "nx1owner",
+        title = "Record $name",
+        summary = "Summary $name",
+        category = PublicationCategory.DOCUMENTS,
+        tags = listOf("tag-$name"),
+        revision = 1,
+        publishedAtEpochMillis = 0,
+        updatedAtEpochMillis = 0,
+        availability = PublicationAvailability.LOCAL,
+        source = ExploreSource.LOCAL,
+        cached = false,
+        sameContentCount = 1,
+        verified = true,
+    )
+
+private fun explorePage(
+    items: List<ExploreItem>,
+    nextCursor: String? = null,
+): ExplorePage =
+    ExplorePage(
+        mode = ExploreMode.RECENT,
+        categories =
+            if (items.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(ExploreCategoryCount(PublicationCategory.DOCUMENTS, items.size))
+            },
+        items = items,
+        seed = 7uL,
+        nextCursor = nextCursor,
+        pageComplete = nextCursor == null,
+        coverage =
+            ExploreCoverage(
+                label = "Local verified index",
+                local = true,
+                cached = false,
+                distributed = false,
+                complete = false,
+                mayBeIncomplete = true,
+                providersQueried = 0,
+                providersSucceeded = 0,
+                providersFailed = 0,
+                providersTimedOut = 0,
+                providersUnsupported = 0,
+                indexedAtEpochMillis = null,
+                deadlineMillis = 2_000,
+                notes = listOf("networking_disabled"),
+            ),
+    )

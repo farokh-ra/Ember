@@ -1,29 +1,31 @@
+@file:Suppress("TooManyFunctions")
+
 package io.nexus.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import io.nexus.presentation.PreviewNetworkState
-import io.nexus.presentation.PreviewScenario
-import io.nexus.presentation.content.previewContentState
-import io.nexus.presentation.demo.DemoCatalog
-import io.nexus.presentation.demo.DemoCategory
-import io.nexus.presentation.demo.DemoPublication
-import io.nexus.presentation.demo.PublicationAvailability
-import io.nexus.ui.components.AvailabilityBadge
-import io.nexus.ui.components.ContentStateHost
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import io.nexus.core.api.ExploreCategoryCount
+import io.nexus.core.api.ExploreCoverage
+import io.nexus.core.api.ExploreItem
+import io.nexus.core.api.ExploreMode
+import io.nexus.core.api.PublicationAvailability
+import io.nexus.core.api.PublicationCategory
 import io.nexus.ui.components.NexusActionRow
 import io.nexus.ui.components.NexusCard
 import io.nexus.ui.components.NexusChoiceChip
@@ -33,67 +35,64 @@ import io.nexus.ui.components.NexusInlineEmpty
 import io.nexus.ui.components.NexusPrimaryButton
 import io.nexus.ui.components.NexusScreen
 import io.nexus.ui.components.NexusSectionHeader
-import io.nexus.ui.components.PreviewStateBar
-import io.nexus.ui.components.PublicationCard
+import io.nexus.ui.components.NexusTag
+import io.nexus.ui.components.StatusBadge
 import io.nexus.ui.components.StatusTone
-import io.nexus.ui.components.UnpublishedBadge
-import io.nexus.ui.components.demoCategoryLabel
 import io.nexus.ui.icons.NexusIcons
 import io.nexus.ui.resources.LocalNexusStrings
+import io.nexus.ui.resources.NexusStrings
 import io.nexus.ui.theme.NexusSpacing
 
-private const val DEMO_EXPLORE_PAGE_SIZE: Int = 5
-
-/** Discoverable records grouped by the canonical availability vocabulary. */
+/**
+ * Explore backed by the core's verified local index.
+ *
+ * Explore is local-only in this build. The screen never shows sample records
+ * and never implies that a peer or index provider contributed a result.
+ */
 @Composable
 public fun ExploreScreen(
-    scenario: PreviewScenario,
-    network: PreviewNetworkState,
-    onScenarioChange: (PreviewScenario) -> Unit,
-    onNetworkChange: (PreviewNetworkState) -> Unit,
+    coreReady: Boolean,
+    items: List<ExploreItem>,
+    categories: List<ExploreCategoryCount>,
+    coverage: ExploreCoverage?,
+    loading: Boolean,
+    loaded: Boolean,
+    error: String?,
+    mode: ExploreMode,
+    category: PublicationCategory?,
+    hasMore: Boolean,
+    onModeChange: (ExploreMode) -> Unit,
+    onCategoryChange: (PublicationCategory?) -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
     onOpenFile: (String) -> Unit,
     onOpenPublish: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalNexusStrings.current
-    var category by remember { mutableStateOf<DemoCategory?>(null) }
-    var visibleCount by remember(category) { mutableStateOf(DEMO_EXPLORE_PAGE_SIZE) }
-    val publications =
-        remember(category) {
-            DemoCatalog.publications.filter { category == null || it.category == category }
-        }
-    val content = previewContentState(scenario) { publications }
-    val coverage =
-        when (network) {
-            PreviewNetworkState.OFFLINE -> strings.exploreCoverageOffline
-            PreviewNetworkState.DEGRADED -> strings.exploreCoveragePartial
-            else -> strings.exploreCoverage
-        }
-
     NexusScreen(
         modifier = modifier,
         title = strings.exploreTitle,
         subtitle = strings.exploreSubtitle,
-        previewControls = {
-            PreviewStateBar(
-                scenario = scenario,
-                onScenarioChange = onScenarioChange,
-                network = network,
-                onNetworkChange = onNetworkChange,
-            )
-        },
     ) {
         NexusInfoBanner(
-            title = strings.demoContent,
-            body = strings.exploreDemoNotice,
-            tone = StatusTone.CAUTION,
-            icon = NexusIcons.Info,
+            title = strings.exploreLocalOnlyTitle,
+            body = strings.exploreLocalOnlyBody,
+            tone = StatusTone.INFO,
+            icon = NexusIcons.Lock,
         )
-        Text(
-            text = coverage,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (!coreReady) {
+            NexusInfoBanner(
+                title = strings.exploreUnavailableTitle,
+                body = strings.exploreUnavailableBody,
+                tone = StatusTone.CAUTION,
+                icon = NexusIcons.Warning,
+            )
+            return@NexusScreen
+        }
+        if (coverage != null) {
+            CoverageSummary(coverage = coverage)
+        }
         NexusActionRow(
             title = strings.explorePublishPreview,
             subtitle = strings.publishSubtitle,
@@ -101,54 +100,45 @@ public fun ExploreScreen(
             onClick = onOpenPublish,
         )
         NexusGroupLabel(text = strings.exploreCategories)
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
-        ) {
-            NexusChoiceChip(
-                text = strings.categoryAll,
-                selected = category == null,
-                onClick = { category = null },
-            )
-            DemoCategory.entries.forEach { option ->
-                NexusChoiceChip(
-                    text = demoCategoryLabel(option, strings),
-                    selected = category == option,
-                    onClick = { category = option },
+        CategoryFilter(
+            category = category,
+            categories = categories,
+            onCategoryChange = onCategoryChange,
+        )
+        NexusGroupLabel(text = strings.exploreOrderLabel)
+        ModeFilter(
+            mode = mode,
+            onModeChange = onModeChange,
+        )
+        when {
+            error != null -> {
+                ExploreErrorCard(onRetry = onRetry)
+            }
+
+            !loaded -> {
+                ExploreLoadingCard()
+            }
+
+            items.isEmpty() -> {
+                ExploreEmptyState(
+                    filtered = category != null,
+                    onCategoryChange = onCategoryChange,
+                    onOpenPublish = onOpenPublish,
                 )
             }
-        }
-        ContentStateHost(
-            state = content,
-            onShowData = { onScenarioChange(PreviewScenario.READY) },
-            emptyTitle = strings.emptyTitle,
-            emptyBody = strings.emptyBody,
-        ) { visible ->
-            if (visible.isEmpty()) {
-                NexusInlineEmpty(
-                    title = strings.exploreEmptyFilterTitle,
-                    body = strings.exploreEmptyFilterBody,
-                    actionLabel = strings.categoryAll,
-                    onAction = { category = null },
-                )
-            } else {
-                val paged = visible.take(visibleCount)
-                ExploreGroups(publications = paged, onOpenFile = onOpenFile)
+
+            else -> {
+                ExploreGroups(items = items, onOpenFile = onOpenFile)
                 Text(
-                    text = strings.exploreShowing(paged.size, visible.size),
+                    text = strings.recordsCount(items.size),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (paged.size < visible.size) {
+                if (hasMore) {
                     NexusPrimaryButton(
                         text = strings.exploreLoadMore,
-                        onClick = {
-                            visibleCount = minOf(visibleCount + DEMO_EXPLORE_PAGE_SIZE, visible.size)
-                        },
+                        onClick = onLoadMore,
+                        enabled = !loading,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -159,57 +149,283 @@ public fun ExploreScreen(
 }
 
 @Composable
+private fun CoverageSummary(coverage: ExploreCoverage) {
+    val strings = LocalNexusStrings.current
+    if (coverage.label.isNotBlank()) {
+        Text(
+            text = coverage.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (!coverage.distributed) {
+        Text(
+            text = strings.exploreCoverageLocalOnly,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun CategoryFilter(
+    category: PublicationCategory?,
+    categories: List<ExploreCategoryCount>,
+    onCategoryChange: (PublicationCategory?) -> Unit,
+) {
+    val strings = LocalNexusStrings.current
+    val counts = categories.associate { it.category to it.count }
+    val total = categories.sumOf { it.count }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
+    ) {
+        NexusChoiceChip(
+            text = categoryChipLabel(strings.categoryAll, total, strings),
+            selected = category == null,
+            onClick = { onCategoryChange(null) },
+        )
+        PublicationCategory.entries.forEach { option ->
+            NexusChoiceChip(
+                text = categoryChipLabel(categoryLabel(option, strings), counts[option] ?: 0, strings),
+                selected = category == option,
+                onClick = { onCategoryChange(option) },
+            )
+        }
+    }
+}
+
+private fun categoryChipLabel(
+    name: String,
+    count: Int,
+    strings: NexusStrings,
+): String = if (count > 0) strings.exploreCategoryCount(name, count) else name
+
+@Composable
+private fun ModeFilter(
+    mode: ExploreMode,
+    onModeChange: (ExploreMode) -> Unit,
+) {
+    val strings = LocalNexusStrings.current
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
+    ) {
+        NexusChoiceChip(
+            text = strings.exploreModeRecent,
+            selected = mode == ExploreMode.RECENT,
+            onClick = { onModeChange(ExploreMode.RECENT) },
+        )
+        NexusChoiceChip(
+            text = strings.exploreModeRandom,
+            selected = mode == ExploreMode.RANDOM,
+            onClick = { onModeChange(ExploreMode.RANDOM) },
+        )
+    }
+}
+
+@Composable
 private fun ExploreGroups(
-    publications: List<DemoPublication>,
+    items: List<ExploreItem>,
     onOpenFile: (String) -> Unit,
 ) {
     val strings = LocalNexusStrings.current
-    val available = publications.filter { it.availability == PublicationAvailability.AVAILABLE_NOW }
-    val seen = publications.filter { it.availability == PublicationAvailability.SEEN_RECENTLY }
-    val records =
-        publications.filter {
-            it.availability == PublicationAvailability.NO_KNOWN_SOURCE ||
-                it.availability == PublicationAvailability.RECORD_ONLY
-        }
-
-    PublicationGroup(
+    ExploreGroup(
+        title = strings.exploreLocalSection,
+        items = items.filter { it.availability == PublicationAvailability.LOCAL },
+        onOpenFile = onOpenFile,
+    )
+    ExploreGroup(
         title = strings.exploreAvailableSection,
-        publications = available,
+        items = items.filter { it.availability == PublicationAvailability.AVAILABLE_NOW },
         onOpenFile = onOpenFile,
     )
-    PublicationGroup(
+    ExploreGroup(
         title = strings.exploreSeenSection,
-        publications = seen,
+        items = items.filter { it.availability == PublicationAvailability.SEEN_RECENTLY },
         onOpenFile = onOpenFile,
     )
-    PublicationGroup(
+    ExploreGroup(
         title = strings.exploreRecordSection,
-        publications = records,
+        items =
+            items.filter {
+                it.availability == PublicationAvailability.NO_KNOWN_SOURCE ||
+                    it.availability == PublicationAvailability.RECORD_ONLY ||
+                    it.availability == PublicationAvailability.UNKNOWN
+            },
         onOpenFile = onOpenFile,
     )
 }
 
 @Composable
-private fun PublicationGroup(
+private fun ExploreGroup(
     title: String,
-    publications: List<DemoPublication>,
+    items: List<ExploreItem>,
     onOpenFile: (String) -> Unit,
 ) {
     val strings = LocalNexusStrings.current
-    if (publications.isEmpty()) {
+    if (items.isEmpty()) {
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(NexusSpacing.sm)) {
         NexusSectionHeader(
             title = title,
-            subtitle = strings.recordsCount(publications.size),
+            subtitle = strings.recordsCount(items.size),
         )
-        publications.forEach { publication ->
-            PublicationCard(
-                publication = publication,
-                onClick = { onOpenFile(publication.recordId) },
+        items.forEach { item ->
+            ExploreItemCard(item = item, onClick = { onOpenFile(item.recordId) })
+        }
+    }
+}
+
+@Composable
+private fun ExploreItemCard(
+    item: ExploreItem,
+    onClick: () -> Unit,
+) {
+    val strings = LocalNexusStrings.current
+    NexusCard(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        onClickLabel = strings.openRecord(item.title),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NexusSpacing.md),
+        ) {
+            Icon(
+                imageVector = NexusIcons.File,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text =
+                        listOfNotNull(
+                            shortId(
+                                item.identityId,
+                            ).takeIf { it.isNotBlank() },
+                            categoryLabel(item.category ?: PublicationCategory.OTHER, strings),
+                        ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = NexusIcons.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (item.summary.isNotBlank()) {
+            Text(
+                text = item.summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatusBadge(
+                text = availabilityLabel(item.availability, strings),
+                tone = availabilityTone(item.availability),
+                icon = availabilityIcon(item.availability),
+            )
+            item.tags.take(2).forEach { tag -> NexusTag(text = tag) }
+            Spacer(modifier = Modifier.weight(1f))
+            if (item.revision > 1L) {
+                Text(
+                    text = "r${item.revision}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExploreEmptyState(
+    filtered: Boolean,
+    onCategoryChange: (PublicationCategory?) -> Unit,
+    onOpenPublish: () -> Unit,
+) {
+    val strings = LocalNexusStrings.current
+    if (filtered) {
+        NexusInlineEmpty(
+            title = strings.exploreEmptyFilterTitle,
+            body = strings.exploreEmptyFilterBody,
+            actionLabel = strings.categoryAll,
+            onAction = { onCategoryChange(null) },
+        )
+    } else {
+        NexusInlineEmpty(
+            title = strings.exploreEmptyTitle,
+            body = strings.exploreEmptyBody,
+            actionLabel = strings.publish,
+            onAction = onOpenPublish,
+        )
+    }
+}
+
+@Composable
+private fun ExploreLoadingCard() {
+    val strings = LocalNexusStrings.current
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = strings.exploreLoadingTitle,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            text = strings.exploreLoadingBody,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun ExploreErrorCard(onRetry: () -> Unit) {
+    val strings = LocalNexusStrings.current
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = strings.exploreErrorTitle,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            text = strings.exploreErrorBody,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        NexusPrimaryButton(
+            text = strings.exploreRetry,
+            onClick = onRetry,
+            icon = NexusIcons.Refresh,
+        )
     }
 }
 
@@ -228,6 +444,14 @@ private fun AvailabilityGuide() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         AvailabilityDefinition(
+            availability = PublicationAvailability.UNKNOWN,
+            definition = strings.availabilityUnknownDefinition,
+        )
+        AvailabilityDefinition(
+            availability = PublicationAvailability.LOCAL,
+            definition = strings.availabilityLocalDefinition,
+        )
+        AvailabilityDefinition(
             availability = PublicationAvailability.AVAILABLE_NOW,
             definition = strings.availabilityAvailableNowDefinition,
         )
@@ -243,16 +467,12 @@ private fun AvailabilityGuide() {
             availability = PublicationAvailability.RECORD_ONLY,
             definition = strings.availabilityRecordOnlyDefinition,
         )
-        AvailabilityDefinition(
-            availability = null,
-            definition = strings.availabilityUnpublishedDefinition,
-        )
     }
 }
 
 @Composable
 private fun AvailabilityDefinition(
-    availability: PublicationAvailability?,
+    availability: PublicationAvailability,
     definition: String,
 ) {
     val strings = LocalNexusStrings.current
@@ -260,11 +480,11 @@ private fun AvailabilityDefinition(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(NexusSpacing.md),
     ) {
-        if (availability == null) {
-            UnpublishedBadge()
-        } else {
-            AvailabilityBadge(availability = availability)
-        }
+        StatusBadge(
+            text = availabilityLabel(availability, strings),
+            tone = availabilityTone(availability),
+            icon = availabilityIcon(availability),
+        )
         Text(
             modifier = Modifier.weight(1f),
             text = definition,
@@ -273,3 +493,31 @@ private fun AvailabilityDefinition(
         )
     }
 }
+
+private fun availabilityTone(availability: PublicationAvailability): StatusTone =
+    when (availability) {
+        PublicationAvailability.LOCAL -> StatusTone.INFO
+
+        PublicationAvailability.AVAILABLE_NOW -> StatusTone.AVAILABLE
+
+        PublicationAvailability.UNKNOWN,
+        PublicationAvailability.SEEN_RECENTLY,
+        PublicationAvailability.NO_KNOWN_SOURCE,
+        PublicationAvailability.RECORD_ONLY,
+        -> StatusTone.NEUTRAL
+    }
+
+private fun availabilityIcon(availability: PublicationAvailability) =
+    when (availability) {
+        PublicationAvailability.LOCAL,
+        PublicationAvailability.AVAILABLE_NOW,
+        -> NexusIcons.Check
+
+        PublicationAvailability.SEEN_RECENTLY -> NexusIcons.Refresh
+
+        PublicationAvailability.NO_KNOWN_SOURCE -> NexusIcons.Warning
+
+        PublicationAvailability.UNKNOWN,
+        PublicationAvailability.RECORD_ONLY,
+        -> NexusIcons.Info
+    }
