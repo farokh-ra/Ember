@@ -17,6 +17,10 @@ import io.nexus.core.api.ExploreItem
 import io.nexus.core.api.ExploreMode
 import io.nexus.core.api.ExplorePage
 import io.nexus.core.api.ExploreSource
+import io.nexus.core.api.HostingBlockedReason
+import io.nexus.core.api.HostingLimits
+import io.nexus.core.api.HostingResult
+import io.nexus.core.api.HostingStatus
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.IdentityGateway
 import io.nexus.core.api.IdentityStatus
@@ -35,6 +39,13 @@ import io.nexus.core.api.PublicationPage
 import io.nexus.core.api.PublicationPreview
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
+import io.nexus.core.api.ReplicaEvent
+import io.nexus.core.api.ReplicaGateway
+import io.nexus.core.api.ReplicaPage
+import io.nexus.core.api.ReplicaRecord
+import io.nexus.core.api.ReplicaResult
+import io.nexus.core.api.ReplicaState
+import io.nexus.core.api.ReplicaUsage
 import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.NexusAppState
 import io.nexus.presentation.PreviewNetworkState
@@ -54,6 +65,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class NexusAppControllerTest {
     @Test
     fun initialThemeComesFromTheStore() {
@@ -702,6 +714,140 @@ class NexusAppControllerTest {
             assertEquals(1, library.listCalls)
         }
 
+    @Test
+    fun replicasLoadEveryPageWithUsageAndHosting() =
+        runBlocking {
+            val first = replicaRecord("a", announced = false)
+            val second = replicaRecord("b", announced = true)
+            val gateway =
+                FakeReplicaGateway(
+                    pages =
+                        mutableListOf(
+                            replicaPage(listOf(first), "1"),
+                            replicaPage(listOf(second), null, replicaUsage(listOf(first, second))),
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), replicaGateway = gateway)
+
+            controller.refreshReplicas()
+
+            assertEquals(2, controller.replicas.size)
+            assertTrue(controller.replicasLoaded)
+            assertNull(controller.replicasError)
+            assertFalse(controller.replicasLoading)
+            assertEquals(2, gateway.listCalls)
+            assertEquals(2, controller.replicaUsage?.totalCount)
+            assertEquals(1_048_576L, controller.hostingStatus?.limits?.uploadBytesPerSecond)
+        }
+
+    @Test
+    fun aReplicaListingFailureIsReportedWithoutThrowing() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    replicaGateway = FakeReplicaGateway(failList = true),
+                )
+
+            controller.refreshReplicas()
+
+            assertEquals("hosting_unavailable", controller.replicasError)
+            assertTrue(controller.replicasLoaded)
+            assertFalse(controller.replicasLoading)
+        }
+
+    @Test
+    fun replicasWithoutAGatewayReportCoreUnavailable() =
+        runBlocking {
+            val controller = NexusAppController(InMemoryThemeStore())
+
+            controller.refreshReplicas()
+
+            assertEquals("core_unavailable", controller.replicasError)
+            assertTrue(controller.replicasLoaded)
+        }
+
+    @Test
+    fun aRefusedReplicaCommandKeepsRowsAndReportsTheReason() =
+        runBlocking {
+            val gateway =
+                FakeReplicaGateway(
+                    pages = mutableListOf(replicaPage(listOf(replicaRecord("a")), null)),
+                    commandResult = ReplicaResult.Failed("verification_failed"),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), replicaGateway = gateway)
+            controller.refreshReplicas()
+
+            val result = controller.resumeReplica("r-a")
+
+            assertEquals(ReplicaResult.Failed("verification_failed"), result)
+            assertEquals("verification_failed", controller.replicaCommandError)
+            assertEquals(1, controller.replicas.size)
+            assertFalse(controller.replicaCommandRunning)
+        }
+
+    @Test
+    fun hostingLimitChangesBlockServingImmediately() =
+        runBlocking {
+            val gateway =
+                FakeReplicaGateway(
+                    pages = mutableListOf(replicaPage(listOf(replicaRecord("a")), null)),
+                    hostingCommandResult =
+                        HostingResult.Done(
+                            hostingStatus(servingAllowed = false, blocked = HostingBlockedReason.METERED_NETWORK),
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), replicaGateway = gateway)
+            controller.refreshReplicas()
+
+            val result = controller.setHostingLimits(allowMetered = false)
+
+            assertIs<HostingResult.Done>(result)
+            assertFalse(controller.hostingStatus?.servingAllowed ?: true)
+            assertFalse(controller.replicas.single().serving)
+            assertFalse(controller.replicaCommandRunning)
+        }
+
+    @Test
+    fun replicaEventsUpdateRowsAndPolicy() =
+        runBlocking {
+            val gateway =
+                FakeReplicaGateway(
+                    pages = mutableListOf(replicaPage(listOf(replicaRecord("a")), null)),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), replicaGateway = gateway)
+            controller.refreshReplicas()
+            controller.applyReplicaEvent(
+                ReplicaEvent.Active(
+                    replicaId = "r-a",
+                    contentId = "content-a",
+                    announced = true,
+                    verified = true,
+                    attributionPreserved = true,
+                    errorCode = null,
+                ),
+            )
+            assertEquals(ReplicaState.ACTIVE, controller.replicas.single().state)
+            assertTrue(controller.replicas.single().announced)
+
+            controller.applyReplicaEvent(
+                ReplicaEvent.LimitsChanged(
+                    hosting = hostingStatus(servingAllowed = false, blocked = HostingBlockedReason.BATTERY_LOW),
+                ),
+            )
+            assertFalse(controller.replicas.single().serving)
+            assertEquals(HostingBlockedReason.BATTERY_LOW, controller.hostingStatus?.blockedReason)
+
+            controller.applyReplicaEvent(
+                ReplicaEvent.VerificationFailed("r-a", "content-a", "hash_mismatch"),
+            )
+            assertEquals(ReplicaState.VERIFICATION_FAILED, controller.replicas.single().state)
+            assertEquals("hash_mismatch", controller.replicas.single().lastError)
+
+            controller.applyReplicaEvent(ReplicaEvent.Removed("r-a", "content-a", true, true))
+            assertTrue(controller.replicas.isEmpty())
+        }
+
     private fun localPublication(id: String): LocalPublication =
         LocalPublication(
             publicationId = id,
@@ -916,6 +1062,80 @@ class NexusAppControllerTest {
         }
     }
 
+    private class FakeReplicaGateway(
+        private val pages: MutableList<ReplicaPage> = mutableListOf(replicaPage(emptyList(), null)),
+        private val commandResult: ReplicaResult = ReplicaResult.Done(),
+        private val hostingCommandResult: HostingResult = HostingResult.Done(hostingStatus()),
+        private val failList: Boolean = false,
+    ) : ReplicaGateway {
+        override val replicaEvents: Flow<ReplicaEvent> = emptyFlow()
+
+        var listCalls: Int = 0
+            private set
+
+        var lastCommand: String? = null
+            private set
+
+        override suspend fun list(
+            cursor: String?,
+            limit: Int,
+            includeRemoved: Boolean,
+        ): ReplicaPage {
+            listCalls++
+            if (failList) {
+                error("replica listing failed")
+            }
+            val index = cursor?.removePrefix("r-")?.toIntOrNull() ?: 0
+            return pages.getOrElse(index) { pages.last() }
+        }
+
+        override suspend fun hosting(): HostingStatus = hostingStatus()
+
+        override suspend fun setHosting(
+            uploadBytesPerSecond: Long?,
+            allowMetered: Boolean?,
+            batteryMinPercent: Int?,
+            metered: Boolean?,
+            batteryPercent: Int?,
+        ): HostingResult {
+            lastCommand = "setHosting"
+            return hostingCommandResult
+        }
+
+        override suspend fun host(
+            publicationId: String?,
+            contentId: String?,
+            sourcePeer: String?,
+        ): ReplicaResult {
+            lastCommand = "host"
+            return commandResult
+        }
+
+        override suspend fun pauseReplica(replicaId: String): ReplicaResult {
+            lastCommand = "pauseReplica"
+            return commandResult
+        }
+
+        override suspend fun resumeReplica(
+            replicaId: String,
+            metered: Boolean?,
+            batteryPercent: Int?,
+        ): ReplicaResult {
+            lastCommand = "resumeReplica"
+            return commandResult
+        }
+
+        override suspend fun removeReplica(replicaId: String): ReplicaResult {
+            lastCommand = "removeReplica"
+            return commandResult
+        }
+
+        override suspend fun verifyReplica(replicaId: String): ReplicaResult {
+            lastCommand = "verifyReplica"
+            return commandResult
+        }
+    }
+
     private class FakeImportSource : ImportSource {
         override val displayName: String = "notes.txt"
 
@@ -949,6 +1169,65 @@ class NexusAppControllerTest {
             }
     }
 }
+
+private fun replicaPage(
+    records: List<ReplicaRecord>,
+    nextCursor: String?,
+    usage: ReplicaUsage = replicaUsage(records),
+): ReplicaPage =
+    ReplicaPage(
+        replicas = records,
+        nextCursor = nextCursor,
+        total = usage.totalCount,
+        usage = usage,
+        hosting = hostingStatus(),
+    )
+
+private fun replicaUsage(records: List<ReplicaRecord>): ReplicaUsage =
+    ReplicaUsage(
+        totalCount = records.size,
+        activeCount = records.count { it.state == ReplicaState.ACTIVE },
+        pausedCount = records.count { it.state == ReplicaState.PAUSED },
+        failedCount = records.count { it.state == ReplicaState.VERIFICATION_FAILED },
+        storageBytes = records.sumOf { it.verifiedSizeBytes ?: 0L },
+    )
+
+private fun hostingStatus(
+    servingAllowed: Boolean = true,
+    blocked: HostingBlockedReason? = null,
+): HostingStatus =
+    HostingStatus(
+        limits = HostingLimits(uploadBytesPerSecond = 1_048_576L, allowMetered = true, batteryMinPercent = 20),
+        metered = blocked == HostingBlockedReason.METERED_NETWORK,
+        batteryPercent = if (blocked == HostingBlockedReason.BATTERY_LOW) 10 else 80,
+        servingAllowed = servingAllowed,
+        blockedReason = blocked,
+        limitsNotice = "Local hosting policy.",
+    )
+
+private fun replicaRecord(
+    id: String,
+    state: ReplicaState = ReplicaState.ACTIVE,
+    announced: Boolean = false,
+): ReplicaRecord =
+    ReplicaRecord(
+        replicaId = "r-$id",
+        contentId = "content-$id",
+        publicationId = "pub-$id",
+        state = state,
+        sourcePeer = null,
+        verifiedSizeBytes = 2_048,
+        lastVerifiedAtMs = 1_700_000_000_000,
+        lastCheckedAtMs = 1_700_000_000_000,
+        lastSeenAtMs = null,
+        failureCount = 0,
+        lastError = null,
+        announced = announced,
+        serving = state == ReplicaState.ACTIVE,
+        attributionPreserved = true,
+        createdAtMs = 1_700_000_000_000,
+        updatedAtMs = 1_700_000_000_000,
+    )
 
 private fun downloadSafety(): DownloadSafety =
     DownloadSafety(
