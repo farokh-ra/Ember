@@ -1,8 +1,8 @@
-# UI and Core Integration: Slices 0-6 Evidence
+# UI and Core Integration: Slices 0-7 Evidence
 
-**Status:** slices 0-6 complete; slices 7-9 not started
-**Branch:** `feat/23-hosting`, PR targets `main`
-**Last updated:** 2026-11-30
+**Status:** slices 0-7 complete; slices 8-9 not started
+**Branch:** `feat/24-search`, PR targets `main`
+**Last updated:** 2026-12-01
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
 the Rust core: the screens rendered demo data and the shells never created a
@@ -19,7 +19,7 @@ the Rust core: the screens rendered demo data and the shells never created a
 | 4 | Explore from real published records | Complete |
 | 5 | Download start, pause, resume, cancel, and progress | Complete |
 | 6 | Hosting controls | Complete |
-| 7 | Search against real results | Not started |
+| 7 | Search against real results | Complete |
 | 8 | Network status and settings from core state | Not started |
 | 9 | Packaged end-to-end flow on Windows, then Android | Not started |
 
@@ -227,7 +227,7 @@ Behaviour:
   persistent notice: a new transfer cannot start, and a stored paused or failed
   transfer cannot resume. No bytes move and no UI action pretends otherwise.
 - There is deliberately no start button yet. The gateway and controller support
-  `start`, but no screen entry point will exist until discovery in slices 7-8
+  `start`, but no screen entry point will exist until a later discovery slice
   can produce a real source peer.
 - The safety block from the core is shown as an inert warning. Nothing is
   auto-executed; opening a completed file remains a user action.
@@ -277,9 +277,46 @@ Behaviour:
   and the policy immediately; the next listing replaces them with authoritative
   counts.
 
-## 9. Verification
+## 9. Slice 7: search against real core state
 
-Local gate on 2026-11-30:
+| Change | Location |
+|---|---|
+| Typed search kind, order, source, conflict, item, coverage, request, page, cancel, and gateway contract | `shared/core-api/.../Search.kt` |
+| Core-host `search.query` (0x0702) and `search.cancel` (0x0703) with request filters, pagination, and CBOR decoders | `shared/core-client/.../CoreHost.kt` |
+| Query, sort, category, paging, coverage, loading, and error state plus the search command | `shared/ui/.../NexusAppController.kt` |
+| Real Search screen with local-index banner, filters, result cards, coverage, and paging | `shared/ui/.../screens/SearchScreen.kt` |
+| Search route wired to controller state and core-ready availability | `shared/ui/.../NexusApp.kt` |
+| Real search copy and corrected global demo banner | `shared/ui/.../resources/NexusStrings.kt` |
+| Both shells pass the search gateway | `apps/desktopApp/.../Main.kt`, `apps/androidApp/.../MainActivity.kt` |
+
+Behaviour:
+
+- The screen sends the submitted text unchanged to `search.query`. The core
+  trims, validates, and tokenizes it; an empty or control-character query is
+  refused by the core and a blank field never reaches it.
+- Results come from the core's verified local index. The controller keeps the
+  query, ordering, category, and coverage together, so a filter change reruns
+  the query from the first page instead of mixing pages.
+- Pages request 20 rows, the core's maximum, and follow the opaque cursor until
+  the controller reaches 500 rows. The cursor is passed back unchanged because
+  it is bound to the normalized query and index generation.
+- Ordering exposes only the three signals the core implements: relevance,
+  recency, and locally observed availability. There is no popularity or
+  engagement signal.
+- Result cards show verified title, summary, owner, category, tags, revision,
+  availability, source, conflict count, and duplicate-content count. Profile
+  results are visible but not clickable because no profile-page route exists
+  yet; publication results open the real file-details screen.
+- The coverage banner repeats the core's label and states that no provider
+  contributed rows while networking is disabled. It also says the local
+  candidate set is bounded, so results may be incomplete.
+- `search.cancel` is implemented and tested in the gateway. The screen does not
+  expose a cancel control because local searches finish synchronously in this
+  build; provider streaming is not surfaced yet.
+
+## 10. Verification
+
+Local gate on 2026-12-01:
 
 | Check | Result |
 |---|---|
@@ -290,13 +327,24 @@ Local gate on 2026-11-30:
 | `spotlessCheck` and `detekt` | Passed |
 | `:apps:androidApp:assembleDebug` | Passed |
 | `:apps:desktopApp:createDistributable` | Passed |
-| New Rust tests | No core changes in this slice; the replica and hosting RPCs and events keep their existing core coverage |
-| Kotlin JVM tests | 148 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
-| New Kotlin tests | `CoreHostTest` 29 tests (5 Replica/Hosting); `NexusAppControllerTest` 46 tests (6 Hosting) |
+| New Rust tests | No core changes in this slice; the search RPCs keep their existing core coverage |
+| Kotlin JVM tests | 154 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
+| New Kotlin tests | `CoreHostTest` 31 tests (2 Search); `NexusAppControllerTest` 50 tests (4 Search) |
 | CycloneDX SBOM | 1,176 components (399 Rust, 777 Maven) |
-| Repository hygiene | Passed (402 files scanned) |
+| Repository hygiene | Passed (403 files scanned) |
 
-Dependency note: RustSec published RUSTSEC-2026-0620 during this slice. It
+A separate concurrent `cargo test --workspace` run failed one timing-sensitive
+`nexus-ffi` C-ABI event-ordering test once. The same test passed in isolation
+and in a full rerun, and the gate run above passed, so it is recorded as a
+known flake rather than a regression.
+
+Lockfile note: crates.io yanked `sha2 0.11.2`, which turned `cargo deny`'s
+`yanked = "deny"` policy into a hard failure with no code change involved. The
+lock was moved back to the cached `sha2 0.11.1` with
+`cargo update -p sha2@0.11.2 --precise 0.11.1 --offline`. That is the only
+dependency change in this slice; the policy was not relaxed.
+
+Dependency note: RustSec published RUSTSEC-2026-0620 during an earlier slice. It
 affects only the AVX-512 backend of `curve25519-dalek`. The direct 5.x copy was
 raised from 5.0.0 to 5.1.0. The remaining 4.1.3 copy is pinned by
 `libp2p 0.57.1 -> libp2p-noise 0.47 -> snow 0.10`, and no published libp2p or
@@ -306,7 +354,7 @@ x64 and Android arm64/x86_64 without an `avx512` backend `cfg` or
 in `deny.toml` and `.cargo/audit.toml` records that reasoning and should be
 removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
 
-## 10. Not verified
+## 11. Not verified
 
 - No packaged desktop or Android run created a real identity in this slice. The
   DPAPI and Android Keystore paths compile but were not exercised at runtime.
@@ -333,7 +381,7 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   boundaries, and non-ASCII file names were not exercised through the UI.
 - Publishing a file, then unpublishing it, then re-importing the same bytes was
   not run end to end on a packaged build.
-- Search and network status still use demo data and remain labelled as samples.
+- Network status still uses sample data and remains labelled as a sample.
 - Hosting reads real core replica rows, but no packaged desktop or Android run
   opened the screen against a running core. The RPC, decoding, controller, and
   screen wiring are covered by tests only.
@@ -368,13 +416,29 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   were not exercised against a populated local index.
 - Very large summaries and tags, non-ASCII titles, and tombstoned records were
   not rendered in Explore on a packaged build.
+- Search reads the real local index, but no packaged desktop or Android run
+  opened the screen against a running core. The RPC, decoding, controller, and
+  screen wiring are covered by tests only.
+- Search is local-only in this build. Provider rows, remote coverage, provider
+  failures, and partial remote results were not exercised because networking is
+  disabled and the core has no provider to query.
+- Large local indexes near the 20-row page size and 500-row controller cap,
+  cursor behaviour while the index changes mid-listing, and ranking ties were
+  not exercised against populated data.
+- Blank, over-long, control-character, and non-ASCII queries were checked by
+  unit tests and core validation only, not typed into a packaged build.
+- The category and ordering filters, the "load more" boundary, and the empty
+  and error states were not exercised on a packaged build.
+- `search.cancel` is covered at the gateway and core level. No UI control calls
+  it, so cancellation was never exercised from the screen.
 - The RUSTSEC-2026-0620 exception was assessed only against this workspace's
   build settings. No owner or security review has approved it, and no
   AVX-512-capable runtime was tested.
 
-## 11. Next slice
+## 12. Next slice
 
-Slice 7 replaces search and network status with real core state, or wires the
-first discovery path, depending on the agreed order. Hosting keeps networking
-disabled, so no replica is announced and no peer fetches a hosted file until
-discovery and transfer sources are wired.
+Slice 8 replaces the remaining sample network status with real core network
+state and wires the related settings. Search now reads the core's local index,
+but it stays local-only: networking is disabled in both shells, so no provider
+contributes rows and no profile page exists yet. Slice 9 is the packaged
+end-to-end flow on Windows, then Android.
