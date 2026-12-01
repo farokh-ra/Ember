@@ -32,6 +32,19 @@ import io.nexus.core.api.LibraryGateway
 import io.nexus.core.api.LibraryPage
 import io.nexus.core.api.LocalImport
 import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.NatReachability
+import io.nexus.core.api.NetworkConnectivity
+import io.nexus.core.api.NetworkDht
+import io.nexus.core.api.NetworkDiagnosis
+import io.nexus.core.api.NetworkGateway
+import io.nexus.core.api.NetworkOperation
+import io.nexus.core.api.NetworkPeer
+import io.nexus.core.api.NetworkPeerPage
+import io.nexus.core.api.NetworkPeerState
+import io.nexus.core.api.NetworkRelay
+import io.nexus.core.api.NetworkRelayServer
+import io.nexus.core.api.NetworkState
+import io.nexus.core.api.NetworkStatus
 import io.nexus.core.api.PublicationAvailability
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublicationGateway
@@ -584,6 +597,71 @@ class NexusAppControllerTest {
         }
 
     @Test
+    fun networkRefreshLoadsStatusPeersAndEntryPoints() =
+        runBlocking {
+            val gateway = FakeNetworkGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), networkGateway = gateway)
+
+            controller.refreshNetwork()
+
+            assertEquals(NetworkState.DISABLED, controller.networkStatus?.state)
+            assertEquals(NetworkConnectivity.DISABLED, controller.networkStatus?.connectivity)
+            assertEquals(NatReachability.DISABLED, controller.networkStatus?.natStatus)
+            assertEquals(1, controller.networkPeers.size)
+            assertEquals(1, controller.networkPeerTotal)
+            assertEquals(listOf(BOOTSTRAP_ADDRESS), controller.networkBootstrap)
+            assertEquals(listOf(RELAY_ADDRESS), controller.networkRelays)
+            assertEquals("Networking is disabled.", controller.networkDiagnosis?.hint)
+            assertTrue(controller.networkLoaded)
+            assertFalse(controller.networkLoading)
+            assertNull(controller.networkError)
+            assertEquals(1, gateway.statusCalls)
+        }
+
+    @Test
+    fun networkSettingsCommandsApplyReturnedListsAndRejectBlankInput() =
+        runBlocking {
+            val gateway = FakeNetworkGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), networkGateway = gateway)
+            controller.refreshNetwork()
+
+            assertTrue(controller.addBootstrapNode("  $SECOND_BOOTSTRAP  "))
+            assertEquals(SECOND_BOOTSTRAP, gateway.lastBootstrap)
+            assertEquals(listOf(BOOTSTRAP_ADDRESS, SECOND_BOOTSTRAP), controller.networkBootstrap)
+
+            assertTrue(controller.removeBootstrapNode(SECOND_BOOTSTRAP))
+            assertEquals(listOf(BOOTSTRAP_ADDRESS), controller.networkBootstrap)
+
+            val bootstrapCalls = gateway.bootstrapCalls
+            assertFalse(controller.addBootstrapNode("   "))
+            assertEquals("network_address_required", controller.networkError)
+            assertEquals(bootstrapCalls, gateway.bootstrapCalls)
+
+            assertTrue(controller.addRelay(SECOND_RELAY))
+            assertEquals(SECOND_RELAY, gateway.lastRelay)
+            assertEquals(listOf(RELAY_ADDRESS, SECOND_RELAY), controller.networkRelays)
+
+            assertTrue(controller.reconnectNetworkPeer("peer-a"))
+            assertEquals("peer-a", gateway.lastReconnect)
+            assertTrue(gateway.reconnectAccepted)
+        }
+
+    @Test
+    fun networkFailuresAndAMissingGatewayAreReportedWithoutThrowing() =
+        runBlocking {
+            val failing = NexusAppController(InMemoryThemeStore(), networkGateway = FakeNetworkGateway(fail = true))
+            failing.refreshNetwork()
+            assertEquals("network_unavailable", failing.networkError)
+            assertTrue(failing.networkLoaded)
+            assertFalse(failing.networkLoading)
+
+            val missing = NexusAppController(InMemoryThemeStore())
+            missing.refreshNetwork()
+            assertEquals("core_unavailable", missing.networkError)
+            assertTrue(missing.networkLoaded)
+        }
+
+    @Test
     fun publishingWithoutASelectionFails() =
         runBlocking {
             val gateway = FakePublicationGateway()
@@ -1124,6 +1202,98 @@ class NexusAppControllerTest {
             SearchCancelResult(opId, SearchCancelOutcome.ALREADY_TERMINAL, false)
     }
 
+    private class FakeNetworkGateway(
+        private val fail: Boolean = false,
+    ) : NetworkGateway {
+        private val bootstrap = mutableListOf(BOOTSTRAP_ADDRESS)
+        private val relays = mutableListOf(RELAY_ADDRESS)
+
+        var statusCalls: Int = 0
+            private set
+        var bootstrapCalls: Int = 0
+            private set
+        var lastBootstrap: String? = null
+            private set
+        var lastRelay: String? = null
+            private set
+        var lastReconnect: String? = null
+            private set
+        var reconnectAccepted: Boolean = false
+            private set
+
+        override suspend fun status(): NetworkStatus {
+            statusCalls++
+            failIfNeeded()
+            return networkStatus()
+        }
+
+        override suspend fun diagnose(): NetworkDiagnosis {
+            failIfNeeded()
+            return networkDiagnosis()
+        }
+
+        override suspend fun peers(
+            cursor: String?,
+            limit: Int,
+        ): NetworkPeerPage {
+            failIfNeeded()
+            return NetworkPeerPage(listOf(networkPeer("peer-a")), null, 1)
+        }
+
+        override suspend fun bootstrap(): List<String> {
+            failIfNeeded()
+            return bootstrap.toList()
+        }
+
+        override suspend fun addBootstrap(multiaddr: String): List<String> {
+            bootstrapCalls++
+            failIfNeeded()
+            lastBootstrap = multiaddr
+            bootstrap += multiaddr
+            return bootstrap.toList()
+        }
+
+        override suspend fun removeBootstrap(multiaddr: String): List<String> {
+            bootstrapCalls++
+            failIfNeeded()
+            lastBootstrap = multiaddr
+            bootstrap.remove(multiaddr)
+            return bootstrap.toList()
+        }
+
+        override suspend fun relays(): List<String> {
+            failIfNeeded()
+            return relays.toList()
+        }
+
+        override suspend fun addRelay(multiaddr: String): List<String> {
+            failIfNeeded()
+            lastRelay = multiaddr
+            relays += multiaddr
+            return relays.toList()
+        }
+
+        override suspend fun removeRelay(multiaddr: String): List<String> {
+            failIfNeeded()
+            lastRelay = multiaddr
+            relays.remove(multiaddr)
+            return relays.toList()
+        }
+
+        override suspend fun reconnect(peerId: String?): NetworkOperation {
+            failIfNeeded()
+            lastReconnect = peerId
+            reconnectAccepted = true
+            return NetworkOperation(51L, true)
+        }
+
+        private fun failIfNeeded() {
+            if (fail) {
+                error("network failed")
+            }
+        }
+    }
+
     private class FakeDownloadGateway(
         private val pages: MutableList<DownloadPage> = mutableListOf(DownloadPage(emptyList(), null)),
         private val commandResult: DownloadResult = DownloadResult.Done("dl-a"),
@@ -1433,6 +1603,126 @@ private fun explorePage(
                 deadlineMillis = 2_000,
                 notes = listOf("networking_disabled"),
             ),
+    )
+
+private const val BOOTSTRAP_ADDRESS = "/ip4/203.0.113.10/udp/4001/quic-v1/p2p/peer-a"
+private const val SECOND_BOOTSTRAP = "/ip4/203.0.113.11/udp/4001/quic-v1/p2p/peer-b"
+private const val RELAY_ADDRESS = "/ip4/203.0.113.20/udp/4001/quic-v1/p2p/relay-a"
+private const val SECOND_RELAY = "/ip4/203.0.113.21/udp/4001/quic-v1/p2p/relay-b"
+
+private fun networkStatus(): NetworkStatus =
+    NetworkStatus(
+        state = NetworkState.DISABLED,
+        connectivity = NetworkConnectivity.DISABLED,
+        peerId = "",
+        transports = listOf("quic", "tcp"),
+        listenAddresses = emptyList(),
+        observedAddresses = emptyList(),
+        confirmedAddresses = emptyList(),
+        peerCount = 0,
+        connectionCount = 0,
+        bootstrapConfigured = 1,
+        bootstrapConnected = 0,
+        dialAttempts = 0,
+        dialFailures = 0,
+        requestsServed = 0,
+        requestsRejected = 0,
+        dht = networkDht(),
+        natStatus = NatReachability.DISABLED,
+        natPublicAddress = null,
+        natProbes = 0,
+        relay = networkRelay(),
+        fallbackAttempts = 0,
+        fallbackSuccesses = 0,
+        directConnections = 0,
+        relayedConnections = 0,
+        directUpgrades = 0,
+        holePunchFailures = 0,
+        relayServer = networkRelayServer(),
+        lastPath = null,
+        lastError = null,
+    )
+
+private fun networkDht(): NetworkDht =
+    NetworkDht(
+        mode = "disabled",
+        routingPeers = 0,
+        bootstrapped = false,
+        queriesStarted = 0,
+        queriesFailed = 0,
+        recordsAccepted = 0,
+        recordsRejected = 0,
+        providersAccepted = 0,
+        providersRejected = 0,
+        publishSuccesses = 0,
+        publishFailures = 0,
+    )
+
+private fun networkRelay(): NetworkRelay =
+    NetworkRelay(
+        clientEnabled = false,
+        fallbackEnabled = false,
+        configured = 1,
+        connected = 0,
+        reservations = 0,
+        reservationFailures = 0,
+        circuitsEstablished = 0,
+        dataLimitBytes = null,
+        durationLimitSeconds = null,
+    )
+
+private fun networkRelayServer(): NetworkRelayServer =
+    NetworkRelayServer(
+        enabled = false,
+        reservations = 0,
+        circuits = 0,
+        circuitsAccepted = 0,
+        circuitsClosed = 0,
+        denied = 0,
+        maxCircuitBytes = null,
+        maxCircuitDurationSeconds = null,
+    )
+
+private fun networkDiagnosis(): NetworkDiagnosis =
+    NetworkDiagnosis(
+        connectivity = NetworkConnectivity.DISABLED,
+        state = NetworkState.DISABLED,
+        natStatus = NatReachability.DISABLED,
+        natPublicAddress = null,
+        relayFallbackEnabled = false,
+        relaysConfigured = 1,
+        relaysConnected = 0,
+        relayReservations = 0,
+        relayReservationFailures = 0,
+        relayCircuitsEstablished = 0,
+        relayDataLimitBytes = null,
+        relayDurationLimitSeconds = null,
+        directConnections = 0,
+        relayedConnections = 0,
+        fallbackAttempts = 0,
+        fallbackSuccesses = 0,
+        directUpgrades = 0,
+        holePunchFailures = 0,
+        lastPath = null,
+        lastError = null,
+        hint = "Networking is disabled.",
+    )
+
+private fun networkPeer(peerId: String): NetworkPeer =
+    NetworkPeer(
+        peerId = peerId,
+        state = NetworkPeerState.CONNECTED,
+        direction = "outbound",
+        transport = "quic",
+        remoteAddress = "203.0.113.10:4001",
+        lastSeenEpochMillis = 1_700_000_000_000,
+        rttMillis = 12,
+        protocols = listOf("/nexus/1"),
+        agentVersion = "ember/test",
+        connections = 1,
+        path = "direct",
+        relayPeerId = null,
+        error = null,
     )
 
 private fun searchItem(

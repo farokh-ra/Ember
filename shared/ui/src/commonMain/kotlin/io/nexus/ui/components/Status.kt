@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import io.nexus.presentation.PreviewNetworkState
+import io.nexus.core.api.NetworkState
 import io.nexus.presentation.demo.DownloadStatus
 import io.nexus.presentation.demo.PublicationAvailability
 import io.nexus.presentation.demo.ReplicaVerification
@@ -262,12 +262,12 @@ public fun HostedStatusBadge(
 /** Clickable global network indicator. Text and icon distinguish every state. */
 @Composable
 public fun NetworkStatusPill(
-    state: PreviewNetworkState,
+    state: NetworkState?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalNexusStrings.current
-    val colors = nexusToneColors(networkStateTone(state))
+    val colors = nexusToneColors(coreNetworkStateTone(state))
     val shape = CircleShape
     Surface(
         modifier =
@@ -290,12 +290,12 @@ public fun NetworkStatusPill(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
-                imageVector = networkStateIcon(state),
+                imageVector = coreNetworkStateIcon(state),
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = networkStateLabel(state, strings),
+                text = coreNetworkStateLabel(state, strings),
                 style = MaterialTheme.typography.labelMedium,
             )
         }

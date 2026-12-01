@@ -19,6 +19,7 @@ import io.nexus.core.api.CoreAvailability
 import io.nexus.core.api.CoreStatus
 import io.nexus.core.api.IdentityAvailability
 import io.nexus.core.api.IdentityStatus
+import io.nexus.core.api.NetworkState
 import io.nexus.presentation.ThemeMode
 import io.nexus.ui.LocalCoreStatus
 import io.nexus.ui.LocalIdentityStatus
@@ -30,6 +31,7 @@ import io.nexus.ui.components.NexusKeyValue
 import io.nexus.ui.components.NexusScreen
 import io.nexus.ui.components.NexusSectionHeader
 import io.nexus.ui.components.StatusTone
+import io.nexus.ui.components.coreNetworkStateLabel
 import io.nexus.ui.icons.NexusIcons
 import io.nexus.ui.resources.LocalNexusStrings
 import io.nexus.ui.resources.NexusStrings
@@ -43,6 +45,10 @@ public fun SettingsScreen(
     onThemeChange: (ThemeMode) -> Unit,
     onOpenWelcome: () -> Unit,
     onOpenIdentity: () -> Unit,
+    networkState: NetworkState? = null,
+    bootstrapCount: Int = 0,
+    relayCount: Int = 0,
+    networkLoaded: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalNexusStrings.current
@@ -78,7 +84,7 @@ public fun SettingsScreen(
                         modifier = Modifier.widthIn(max = 440.dp),
                         verticalArrangement = Arrangement.spacedBy(NexusSpacing.lg),
                     ) {
-                        NetworkSettingsSection()
+                        NetworkSettingsSection(networkState, bootstrapCount, relayCount, networkLoaded)
                         LanguageSection()
                         DiagnosticsSection()
                         AboutSection()
@@ -94,7 +100,7 @@ public fun SettingsScreen(
                     IdentitySettingsSection()
                     StorageSection()
                     BandwidthSection()
-                    NetworkSettingsSection()
+                    NetworkSettingsSection(networkState, bootstrapCount, relayCount, networkLoaded)
                     LanguageSection()
                     DiagnosticsSection()
                     AboutSection()
@@ -201,12 +207,25 @@ private fun BandwidthSection() {
 }
 
 @Composable
-private fun NetworkSettingsSection() {
+private fun NetworkSettingsSection(
+    networkState: NetworkState?,
+    bootstrapCount: Int,
+    relayCount: Int,
+    networkLoaded: Boolean,
+) {
     val strings = LocalNexusStrings.current
     SettingsCard(title = strings.settingsNetwork) {
         NexusKeyValue(
+            label = strings.settingsNetworkState,
+            value = if (networkLoaded) coreNetworkStateLabel(networkState, strings) else strings.notAvailable,
+        )
+        NexusKeyValue(
             label = strings.settingsBootstrapPeers,
-            value = strings.settingsBootstrapValue,
+            value = if (networkLoaded) strings.settingsBootstrapValue(bootstrapCount) else strings.notAvailable,
+        )
+        NexusKeyValue(
+            label = strings.settingsRelays,
+            value = if (networkLoaded) strings.settingsRelayValue(relayCount) else strings.notAvailable,
         )
         Text(
             text = strings.settingsBootstrapBody,

@@ -97,6 +97,7 @@ public fun NexusApp(
             controller.refreshExplore()
             controller.refreshDownloads()
             controller.refreshReplicas()
+            controller.refreshNetwork()
         }
     }
 
@@ -174,7 +175,7 @@ private fun NexusAppFrame(
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     NexusSideRail(
                         currentSection = state.activeSection,
-                        network = state.previewNetwork,
+                        network = controller.networkStatus?.state,
                         onNavigate = controller::selectSection,
                         onProfile = { controller.navigateTo(AppDestination.Profile) },
                         onNetwork = { controller.navigateTo(AppDestination.NetworkStatus) },
@@ -195,7 +196,7 @@ private fun NexusAppFrame(
             } else {
                 if (showChrome) {
                     NexusCompactTopBar(
-                        network = state.previewNetwork,
+                        network = controller.networkStatus?.state,
                         canGoBack = state.canGoBack,
                         title = compactTitle(state.destination, strings, controller.publicationDetails?.title),
                         onBack = controller::back,
@@ -544,15 +545,35 @@ private fun NexusScreenHost(
                 onThemeChange = controller::setThemeMode,
                 onOpenWelcome = { controller.navigateTo(AppDestination.Welcome) },
                 onOpenIdentity = { controller.navigateTo(AppDestination.IdentitySetup) },
+                networkState = controller.networkStatus?.state,
+                bootstrapCount = controller.networkBootstrap.size,
+                relayCount = controller.networkRelays.size,
+                networkLoaded = controller.networkLoaded,
             )
         }
 
         AppDestination.NetworkStatus -> {
             NetworkStatusScreen(
-                scenario = scenario,
-                network = network,
-                onScenarioChange = onScenarioChange,
-                onNetworkChange = onNetworkChange,
+                coreReady = LocalCoreStatus.current.isReady,
+                status = controller.networkStatus,
+                diagnosis = controller.networkDiagnosis,
+                peers = controller.networkPeers,
+                peerTotal = controller.networkPeerTotal,
+                hasMorePeers = controller.networkHasMorePeers,
+                bootstrap = controller.networkBootstrap,
+                relays = controller.networkRelays,
+                loading = controller.networkLoading,
+                loaded = controller.networkLoaded,
+                error = controller.networkError,
+                commandBusy = controller.networkCommandBusy,
+                onRefresh = { scope.launch { controller.refreshNetwork() } },
+                onLoadMorePeers = { scope.launch { controller.loadMoreNetworkPeers() } },
+                onAddBootstrap = { address -> scope.launch { controller.addBootstrapNode(address) } },
+                onRemoveBootstrap = { address -> scope.launch { controller.removeBootstrapNode(address) } },
+                onAddRelay = { address -> scope.launch { controller.addRelay(address) } },
+                onRemoveRelay = { address -> scope.launch { controller.removeRelay(address) } },
+                onReconnectPeer = { peerId -> scope.launch { controller.reconnectNetworkPeer(peerId) } },
+                onDismissError = controller::clearNetworkError,
                 onBack = controller::back,
             )
         }
