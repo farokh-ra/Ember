@@ -57,8 +57,9 @@ import io.nexus.ui.theme.NexusSpacing
  *
  * The screen never shows a simulated state. Both shells keep networking
  * disabled, so the reachable state is the core's own disabled status with no
- * peers and no transfer; entry points can still be inspected and edited because
- * those changes are stored by the core.
+ * peers and no transfer. The core also refuses topology edits while its
+ * networking layer is off, so the entry-point fields stay read-only until a
+ * later slice enables networking.
  */
 @Composable
 public fun NetworkStatusScreen(
@@ -111,7 +112,12 @@ public fun NetworkStatusScreen(
         }
         if (error != null) {
             NexusInfoBanner(
-                title = strings.networkReadFailed,
+                title =
+                    if (error == "network_command_failed" || error == "network_address_required") {
+                        strings.networkCommandFailedTitle
+                    } else {
+                        strings.networkReadFailed
+                    },
                 body = networkErrorText(error, strings),
                 tone = StatusTone.NEGATIVE,
                 icon = NexusIcons.Warning,
@@ -162,6 +168,9 @@ public fun NetworkStatusScreen(
                 LinearProgressIndicator(modifier = Modifier.weight(1f))
             }
         }
+        // The core refuses topology edits while its networking layer is off, so
+        // the entry-point fields stay read-only instead of failing every add.
+        val editable = status.state != NetworkState.DISABLED
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val expanded = maxWidth >= NexusBreakpoints.expanded
             if (expanded) {
@@ -192,6 +201,7 @@ public fun NetworkStatusScreen(
                             hint = strings.networkBootstrapAddHint,
                             entries = bootstrap,
                             busy = commandBusy,
+                            editable = editable,
                             onAdd = onAddBootstrap,
                             onRemove = onRemoveBootstrap,
                         )
@@ -202,6 +212,7 @@ public fun NetworkStatusScreen(
                             hint = strings.networkRelayAddHint,
                             entries = relays,
                             busy = commandBusy,
+                            editable = editable,
                             onAdd = onAddRelay,
                             onRemove = onRemoveRelay,
                         )
@@ -240,6 +251,7 @@ public fun NetworkStatusScreen(
                         hint = strings.networkBootstrapAddHint,
                         entries = bootstrap,
                         busy = commandBusy,
+                        editable = editable,
                         onAdd = onAddBootstrap,
                         onRemove = onRemoveBootstrap,
                     )
@@ -250,6 +262,7 @@ public fun NetworkStatusScreen(
                         hint = strings.networkRelayAddHint,
                         entries = relays,
                         busy = commandBusy,
+                        editable = editable,
                         onAdd = onAddRelay,
                         onRemove = onRemoveRelay,
                     )
@@ -532,6 +545,7 @@ private fun EntryPointSection(
     hint: String,
     entries: List<String>,
     busy: Boolean,
+    editable: Boolean,
     onAdd: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
@@ -551,25 +565,33 @@ private fun EntryPointSection(
                     title = address,
                     icon = NexusIcons.Trash,
                     onClick = { onRemove(address) },
-                    enabled = !busy,
+                    enabled = !busy && editable,
                 )
             }
         }
-        OutlinedTextField(
-            modifier = Modifier.fillMaxWidth(),
-            value = entry,
-            onValueChange = { entry = it },
-            label = { Text(hint) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onAdd(entry) }),
-        )
-        NexusPrimaryButton(
-            text = strings.networkAdd,
-            onClick = { onAdd(entry) },
-            enabled = !busy && entry.isNotBlank(),
-            icon = NexusIcons.Check,
-        )
+        if (editable) {
+            OutlinedTextField(
+                modifier = Modifier.fillMaxWidth(),
+                value = entry,
+                onValueChange = { entry = it },
+                label = { Text(hint) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onAdd(entry) }),
+            )
+            NexusPrimaryButton(
+                text = strings.networkAdd,
+                onClick = { onAdd(entry) },
+                enabled = !busy && entry.isNotBlank(),
+                icon = NexusIcons.Check,
+            )
+        } else {
+            Text(
+                text = strings.networkEntryPointsReadOnly,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

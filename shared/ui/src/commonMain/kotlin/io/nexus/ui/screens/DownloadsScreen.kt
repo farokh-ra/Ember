@@ -84,6 +84,7 @@ public fun DownloadsScreen(
                     body = strings.downloadsUnavailableBody,
                     icon = NexusIcons.Downloads,
                     tone = StatusTone.CAUTION,
+                    showDemoNote = false,
                 )
             }
 
@@ -94,6 +95,7 @@ public fun DownloadsScreen(
                     icon = NexusIcons.Downloads,
                     tone = StatusTone.INFO,
                     showProgress = true,
+                    showDemoNote = false,
                 )
             }
 
@@ -105,6 +107,7 @@ public fun DownloadsScreen(
                     tone = StatusTone.NEGATIVE,
                     actionLabel = strings.downloadsRetry,
                     onAction = onRetry,
+                    showDemoNote = false,
                 )
             }
 
@@ -114,6 +117,7 @@ public fun DownloadsScreen(
                     body = strings.downloadsEmptyBody,
                     icon = NexusIcons.Downloads,
                     tone = StatusTone.NEUTRAL,
+                    showDemoNote = false,
                 )
             }
 

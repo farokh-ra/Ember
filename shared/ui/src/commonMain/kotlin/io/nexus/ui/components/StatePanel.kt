@@ -120,6 +120,7 @@ public fun ContentStatePanel(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
     showProgress: Boolean = false,
+    showDemoNote: Boolean = true,
 ) {
     val strings = LocalNexusStrings.current
     val colors = nexusToneColors(tone)
@@ -184,22 +185,24 @@ public fun ContentStatePanel(
                 if (secondaryActionLabel != null && onSecondaryAction != null) {
                     NexusTertiaryButton(text = secondaryActionLabel, onClick = onSecondaryAction)
                 }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = NexusIcons.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = strings.stateDemoNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                if (showDemoNote) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = NexusIcons.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = strings.stateDemoNote,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }

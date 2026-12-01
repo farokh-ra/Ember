@@ -97,7 +97,7 @@ public class DpapiSecretStore(
         return try {
             pointer.getByteArray(0, blob.cbData)
         } finally {
-            crypt32.LocalFree(pointer)
+            kernel32.LocalFree(pointer)
         }
     }
 
@@ -155,11 +155,20 @@ public class DpapiSecretStore(
             flags: Int,
             dataOut: DataBlob,
         ): Boolean
+    }
 
+    /**
+     * `LocalFree` lives in kernel32, not crypt32. Looking it up on crypt32 fails
+     * at call time and used to abort the first secret creation, which left the
+     * core unstarted on a fresh packaged Windows install.
+     */
+    @Suppress("FunctionNaming", "ktlint:standard:function-naming")
+    private interface Kernel32 : Library {
         fun LocalFree(memory: Pointer): Pointer
     }
 
     private companion object {
         private val crypt32: Crypt32 by lazy { Native.load("crypt32", Crypt32::class.java) }
+        private val kernel32: Kernel32 by lazy { Native.load("kernel32", Kernel32::class.java) }
     }
 }
