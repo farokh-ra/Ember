@@ -45,6 +45,18 @@ import io.nexus.core.api.ReplicaRecord
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.ReplicaState
 import io.nexus.core.api.ReplicaUsage
+import io.nexus.core.api.SearchCancelOutcome
+import io.nexus.core.api.SearchCancelResult
+import io.nexus.core.api.SearchConflict
+import io.nexus.core.api.SearchCoverage
+import io.nexus.core.api.SearchGateway
+import io.nexus.core.api.SearchItem
+import io.nexus.core.api.SearchKind
+import io.nexus.core.api.SearchPage
+import io.nexus.core.api.SearchProviderCoverage
+import io.nexus.core.api.SearchRequest
+import io.nexus.core.api.SearchSort
+import io.nexus.core.api.SearchSource
 import io.nexus.core.api.UnpublishResult
 import io.nexus.model.NexusEvent
 import kotlinx.coroutines.CoroutineScope
@@ -85,6 +97,7 @@ public class CoreHost(
     ExploreGateway,
     DownloadGateway,
     ReplicaGateway,
+    SearchGateway,
     AutoCloseable {
     private val mutableStatus = MutableStateFlow(CoreStatus.unavailable())
     private val mutableIdentityStatus = MutableStateFlow(IdentityStatus.unavailable())
@@ -403,6 +416,56 @@ public class CoreHost(
                 EXPLORE_METHOD_ID,
                 CborValue.Map(params.map { (key, value) -> CborValue.Text(key) to value }),
             ),
+        )
+    }
+
+    /**
+     * Runs one verified search.
+     *
+     * The first page is local. Optional index providers are queried only when
+     * the core has a running network; this build keeps networking disabled, so
+     * every returned row comes from the local verified index.
+     */
+    override suspend fun search(
+        request: SearchRequest,
+        cursor: String?,
+        limit: Int,
+    ): SearchPage {
+        require(limit in 1..MAX_SEARCH_LIMIT) { "limit must be between 1 and $MAX_SEARCH_LIMIT" }
+        val params =
+            mutableListOf<Pair<String, CborValue>>(
+                "query" to CborValue.Text(request.query),
+                "sort" to CborValue.Text(request.sort.wire),
+                "limit" to CborValue.unsigned(limit.toLong()),
+            )
+        val kind = request.kind
+        if (kind != null) {
+            params += "kind" to CborValue.Text(kind.wire)
+        }
+        val category = request.category
+        if (category != null) {
+            params += "category" to CborValue.Text(category.wire)
+        }
+        if (request.tags.isNotEmpty()) {
+            params += "tags" to CborValue.Array(request.tags.map { tag -> CborValue.Text(tag) })
+        }
+        if (cursor != null) {
+            params += "cursor" to CborValue.Text(cursor)
+        }
+        return decodeSearchPage(invoke(SEARCH_QUERY_METHOD_ID, paramMap(params)))
+    }
+
+    /** Requests cancellation of one running search operation. */
+    override suspend fun cancel(opId: Long): SearchCancelResult {
+        val value =
+            invoke(
+                SEARCH_CANCEL_METHOD_ID,
+                paramMap(mutableListOf("op_id" to CborValue.Unsigned(opId.toULong()))),
+            )
+        return SearchCancelResult(
+            opId = value.unsigned("op_id") ?: opId,
+            outcome = SearchCancelOutcome.fromWire(value.text("outcome")),
+            cancelled = value.boolean("cancelled") ?: false,
         )
     }
 
@@ -897,6 +960,97 @@ public class CoreHost(
             deadlineMillis = value.unsigned("deadline_ms") ?: 0L,
             notes = (value.mapGet("notes") as? CborValue.Array)?.values.orEmpty().mapNotNull { it.asText() },
         )
+
+    private fun decodeSearchPage(value: CborValue): SearchPage {
+        val items =
+            (value.mapGet("results") as? CborValue.Array)
+                ?.values
+                .orEmpty()
+                .mapNotNull(::decodeSearchItem)
+        return SearchPage(
+            opId = value.unsigned("op_id") ?: 0L,
+            queryHash = value.text("query_hash").orEmpty(),
+            generation = value.unsigned("generation") ?: 0L,
+            sort = SearchSort.fromWire(value.text("sort")),
+            indexedAtEpochMillis = value.unsigned("indexed_at_ms"),
+            deadlineMillis = value.unsigned("deadline_ms") ?: 0L,
+            items = items,
+            totalMatches = value.unsigned("total_matches")?.toInt() ?: items.size,
+            nextCursor = value.text("next_cursor"),
+            pageComplete = value.boolean("page_complete") ?: true,
+            providersPending = value.boolean("providers_pending") ?: false,
+            candidateLimitReached = value.boolean("candidate_limit_reached") ?: false,
+            coverage = (value.mapGet("coverage") as? CborValue.Map)?.let(::decodeSearchCoverage),
+        )
+    }
+
+    @Suppress("ReturnCount")
+    private fun decodeSearchItem(value: CborValue): SearchItem? {
+        val kind = SearchKind.fromWire(value.text("kind")) ?: return null
+        val recordId = value.text("record_id") ?: return null
+        return SearchItem(
+            kind = kind,
+            recordId = recordId,
+            contentId = value.text("content_id"),
+            identityId = value.text("identity_id").orEmpty(),
+            title = value.text("title").orEmpty(),
+            summary = value.text("summary").orEmpty(),
+            category = value.text("category")?.let(PublicationCategory::fromWire),
+            tags = value.stringList("tags"),
+            revision = value.unsigned("revision") ?: 1L,
+            publishedAtEpochMillis = value.unsigned("published_at_ms") ?: 0L,
+            updatedAtEpochMillis = value.unsigned("updated_at_ms") ?: 0L,
+            availability = PublicationAvailability.fromWire(value.text("availability")),
+            source = SearchSource.fromWire(value.text("source")),
+            cached = value.boolean("cached") ?: false,
+            rank = value.mapGet("rank")?.asLong() ?: 0L,
+            conflicts =
+                (value.mapGet("conflicts") as? CborValue.Array)
+                    ?.values
+                    .orEmpty()
+                    .mapNotNull(::decodeSearchConflict),
+            sameContentCount = value.unsigned("same_content_count")?.toInt() ?: 0,
+            verified = value.boolean("verified") ?: false,
+        )
+    }
+
+    private fun decodeSearchConflict(value: CborValue): SearchConflict? {
+        val code = value.text("code") ?: return null
+        return SearchConflict(code = code, detail = value.text("detail").orEmpty())
+    }
+
+    private fun decodeSearchCoverage(value: CborValue): SearchCoverage =
+        SearchCoverage(
+            label = value.text("label").orEmpty(),
+            local = value.boolean("local") ?: false,
+            cached = value.boolean("cached") ?: false,
+            distributed = value.boolean("distributed") ?: false,
+            complete = value.boolean("complete") ?: false,
+            mayBeIncomplete = value.boolean("may_be_incomplete") ?: true,
+            providersQueried = value.unsigned("providers_queried")?.toInt() ?: 0,
+            providersSucceeded = value.unsigned("providers_succeeded")?.toInt() ?: 0,
+            providersFailed = value.unsigned("providers_failed")?.toInt() ?: 0,
+            providersTimedOut = value.unsigned("providers_timed_out")?.toInt() ?: 0,
+            providersUnsupported = value.unsigned("providers_unsupported")?.toInt() ?: 0,
+            indexedAtEpochMillis = value.unsigned("indexed_at_ms"),
+            deadlineMillis = value.unsigned("deadline_ms") ?: 0L,
+            notes = (value.mapGet("notes") as? CborValue.Array)?.values.orEmpty().mapNotNull { it.asText() },
+            providers =
+                (value.mapGet("providers") as? CborValue.Array)
+                    ?.values
+                    .orEmpty()
+                    .mapNotNull(::decodeSearchProvider),
+        )
+
+    private fun decodeSearchProvider(value: CborValue): SearchProviderCoverage? {
+        val providerId = value.text("provider_id") ?: return null
+        return SearchProviderCoverage(
+            providerId = providerId,
+            state = value.text("state").orEmpty(),
+            records = value.unsigned("records")?.toInt() ?: 0,
+            detail = value.text("detail"),
+        )
+    }
 
     private fun decodeDownloadPage(value: CborValue): DownloadPage {
         val items =
@@ -1414,6 +1568,15 @@ public class CoreHost(
 
         /** Largest page the core accepts for `discovery.explore`. */
         public const val MAX_EXPLORE_LIMIT: Int = 50
+
+        /** `search.query` method ID. */
+        public const val SEARCH_QUERY_METHOD_ID: Int = 0x0702
+
+        /** `search.cancel` method ID. */
+        public const val SEARCH_CANCEL_METHOD_ID: Int = 0x0703
+
+        /** Largest page the core accepts for `search.query`. */
+        public const val MAX_SEARCH_LIMIT: Int = 20
 
         /** `download.start` method ID. */
         public const val DOWNLOAD_START_METHOD_ID: Int = 0x0801

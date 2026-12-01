@@ -103,6 +103,7 @@ private fun desktopController(
         libraryGateway = coreHost,
         publicationGateway = coreHost,
         exploreGateway = coreHost,
+        searchGateway = coreHost,
         downloadGateway = coreHost,
         replicaGateway = coreHost,
     )

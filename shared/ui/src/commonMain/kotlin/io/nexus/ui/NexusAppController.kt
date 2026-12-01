@@ -37,6 +37,11 @@ import io.nexus.core.api.ReplicaRecord
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.ReplicaState
 import io.nexus.core.api.ReplicaUsage
+import io.nexus.core.api.SearchCoverage
+import io.nexus.core.api.SearchGateway
+import io.nexus.core.api.SearchItem
+import io.nexus.core.api.SearchRequest
+import io.nexus.core.api.SearchSort
 import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.NexusAppState
 import io.nexus.presentation.PreviewNetworkState
@@ -69,6 +74,7 @@ public class NexusAppController(
     private val libraryGateway: LibraryGateway? = null,
     private val publicationGateway: PublicationGateway? = null,
     private val exploreGateway: ExploreGateway? = null,
+    private val searchGateway: SearchGateway? = null,
     private val downloadGateway: DownloadGateway? = null,
     private val replicaGateway: ReplicaGateway? = null,
 ) {
@@ -182,6 +188,49 @@ public class NexusAppController(
     private var exploreSeed: ULong? = null
     private var exploreNextCursor: String? = null
     private var exploreRequest: Int = 0
+
+    /** Verified search rows for the current query. */
+    public var searchItems: List<SearchItem> by mutableStateOf(emptyList())
+        private set
+
+    /** Honest coverage for the last search response, or null before the first read. */
+    public var searchCoverage: SearchCoverage? by mutableStateOf(null)
+        private set
+
+    /** Submitted query the current rows belong to; blank before the first search. */
+    public var searchQuery: String by mutableStateOf("")
+        private set
+
+    /** Ordering currently requested from the core. */
+    public var searchSort: SearchSort by mutableStateOf(SearchSort.RELEVANCE)
+        private set
+
+    /** Category filter currently requested from the core, or null for all. */
+    public var searchCategory: PublicationCategory? by mutableStateOf(null)
+        private set
+
+    /** Number of verified rows the core reported for this query. */
+    public var searchTotalMatches: Int by mutableStateOf(0)
+        private set
+
+    /** True while a search page is being read. */
+    public var searchLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** True once a search attempt finished, successfully or not. */
+    public var searchLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last search failed, or null. */
+    public var searchError: String? by mutableStateOf(null)
+        private set
+
+    /** True when the core reported another search page. */
+    public var searchHasMore: Boolean by mutableStateOf(false)
+        private set
+
+    private var searchNextCursor: String? = null
+    private var searchRequest: Int = 0
 
     /** Stored download rows reported by the core. */
     public var downloads: List<DownloadRecord> by mutableStateOf(emptyList())
@@ -564,6 +613,128 @@ public class NexusAppController(
         } finally {
             if (request == exploreRequest) {
                 exploreLoading = false
+            }
+        }
+    }
+
+    /**
+     * Runs one verified search for [query].
+     *
+     * The core validates and tokenizes the text; an empty query clears the
+     * results instead of reaching the core. Every returned row comes from the
+     * verified local index while networking is disabled.
+     */
+    public suspend fun search(query: String) {
+        val trimmed = query.trim()
+        searchQuery = trimmed
+        if (trimmed.isEmpty()) {
+            clearSearchResults()
+            searchLoaded = true
+            return
+        }
+        loadSearch(reset = true)
+    }
+
+    /** Reads the next search page when the core reported one. */
+    public suspend fun loadMoreSearch() {
+        if (searchHasMore) {
+            loadSearch(reset = false)
+        }
+    }
+
+    /** Retries the current query from the first page. */
+    public suspend fun retrySearch() {
+        if (searchQuery.isNotBlank()) {
+            loadSearch(reset = true)
+        }
+    }
+
+    /** Changes the search ordering and reruns the submitted query. */
+    public suspend fun setSearchSort(sort: SearchSort) {
+        if (sort == searchSort) {
+            return
+        }
+        searchSort = sort
+        if (searchQuery.isNotBlank()) {
+            loadSearch(reset = true)
+        }
+    }
+
+    /** Changes the search category filter and reruns the submitted query. */
+    public suspend fun setSearchCategory(category: PublicationCategory?) {
+        if (category == searchCategory) {
+            return
+        }
+        searchCategory = category
+        if (searchQuery.isNotBlank()) {
+            loadSearch(reset = true)
+        }
+    }
+
+    /** Clears the query, rows, and filters. */
+    public fun clearSearch() {
+        searchRequest++
+        searchQuery = ""
+        searchSort = SearchSort.RELEVANCE
+        searchCategory = null
+        searchLoaded = false
+        searchLoading = false
+        searchError = null
+        clearSearchResults()
+    }
+
+    private fun clearSearchResults() {
+        searchItems = emptyList()
+        searchCoverage = null
+        searchTotalMatches = 0
+        searchHasMore = false
+        searchNextCursor = null
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun loadSearch(reset: Boolean) {
+        val gateway = searchGateway
+        if (gateway == null) {
+            searchError = "core_unavailable"
+            searchLoaded = true
+            return
+        }
+        val request = ++searchRequest
+        searchLoading = true
+        searchError = null
+        if (reset) {
+            searchNextCursor = null
+        }
+        try {
+            val page =
+                gateway.search(
+                    request =
+                        SearchRequest(
+                            query = searchQuery,
+                            category = searchCategory,
+                            sort = searchSort,
+                        ),
+                    cursor = searchNextCursor,
+                    limit = SEARCH_PAGE_SIZE,
+                )
+            if (request != searchRequest) {
+                return
+            }
+            val collected = if (reset) page.items else searchItems + page.items
+            searchItems = collected.take(SEARCH_MAX_ITEMS)
+            searchNextCursor = page.nextCursor
+            searchHasMore = page.nextCursor != null && searchItems.size < SEARCH_MAX_ITEMS
+            searchTotalMatches = page.totalMatches
+            searchCoverage = page.coverage
+            searchLoaded = true
+        } catch (_: Exception) {
+            if (request == searchRequest) {
+                searchError = "search_unavailable"
+                searchLoaded = true
+            }
+        } finally {
+            if (request == searchRequest) {
+                searchLoading = false
             }
         }
     }
@@ -1223,6 +1394,8 @@ public class NexusAppController(
         const val PUBLICATIONS_MAX_ITEMS: Int = 500
         const val EXPLORE_PAGE_SIZE: Int = 50
         const val EXPLORE_MAX_ITEMS: Int = 500
+        const val SEARCH_PAGE_SIZE: Int = 20
+        const val SEARCH_MAX_ITEMS: Int = 500
         const val DOWNLOADS_PAGE_SIZE: Int = 50
         const val DOWNLOADS_MAX_ITEMS: Int = 500
         const val REPLICAS_PAGE_SIZE: Int = 50

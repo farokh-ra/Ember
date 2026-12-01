@@ -46,6 +46,16 @@ import io.nexus.core.api.ReplicaRecord
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.ReplicaState
 import io.nexus.core.api.ReplicaUsage
+import io.nexus.core.api.SearchCancelOutcome
+import io.nexus.core.api.SearchCancelResult
+import io.nexus.core.api.SearchCoverage
+import io.nexus.core.api.SearchGateway
+import io.nexus.core.api.SearchItem
+import io.nexus.core.api.SearchKind
+import io.nexus.core.api.SearchPage
+import io.nexus.core.api.SearchRequest
+import io.nexus.core.api.SearchSort
+import io.nexus.core.api.SearchSource
 import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.NexusAppState
 import io.nexus.presentation.PreviewNetworkState
@@ -484,6 +494,93 @@ class NexusAppControllerTest {
 
             assertEquals("core_unavailable", controller.exploreError)
             assertTrue(controller.exploreLoaded)
+        }
+
+    @Test
+    fun searchLoadsPagesAndKeepsCoverage() =
+        runBlocking {
+            val gateway =
+                FakeSearchGateway(
+                    pages =
+                        mutableListOf(
+                            searchPage(listOf(searchItem("a"), searchItem("b")), nextCursor = "p1"),
+                            searchPage(listOf(searchItem("c")), nextCursor = null),
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), searchGateway = gateway)
+
+            controller.search("  garden  ")
+
+            assertEquals("garden", controller.searchQuery)
+            assertEquals(2, controller.searchItems.size)
+            assertTrue(controller.searchLoaded)
+            assertNull(controller.searchError)
+            assertFalse(controller.searchLoading)
+            assertTrue(controller.searchHasMore)
+            assertEquals(7, controller.searchTotalMatches)
+            assertEquals("garden", gateway.lastRequest?.query)
+            assertEquals(SearchSort.RELEVANCE, gateway.lastRequest?.sort)
+            assertNull(gateway.lastCursor)
+            assertEquals(1, gateway.calls)
+            assertEquals("Local verified index", controller.searchCoverage?.label)
+
+            controller.loadMoreSearch()
+
+            assertEquals(3, controller.searchItems.size)
+            assertEquals("p1", gateway.lastCursor)
+            assertFalse(controller.searchHasMore)
+            assertEquals(2, gateway.calls)
+        }
+
+    @Test
+    fun changingSearchSortOrCategoryRestartsFromTheFirstPage() =
+        runBlocking {
+            val gateway = FakeSearchGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), searchGateway = gateway)
+
+            controller.search("garden")
+            controller.setSearchSort(SearchSort.AVAILABILITY)
+            controller.setSearchCategory(PublicationCategory.DOCUMENTS)
+
+            assertEquals(SearchSort.AVAILABILITY, controller.searchSort)
+            assertEquals(PublicationCategory.DOCUMENTS, controller.searchCategory)
+            assertEquals(SearchSort.AVAILABILITY, gateway.lastRequest?.sort)
+            assertEquals(PublicationCategory.DOCUMENTS, gateway.lastRequest?.category)
+            assertNull(gateway.lastCursor)
+            assertEquals(3, gateway.calls)
+        }
+
+    @Test
+    fun aBlankSearchClearsRowsAndFiltersWithoutCallingTheCore() =
+        runBlocking {
+            val gateway = FakeSearchGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), searchGateway = gateway)
+
+            controller.search("garden")
+            controller.clearSearch()
+            controller.search("   ")
+
+            assertEquals("", controller.searchQuery)
+            assertTrue(controller.searchItems.isEmpty())
+            assertNull(controller.searchCoverage)
+            assertEquals(0, controller.searchTotalMatches)
+            assertTrue(controller.searchLoaded)
+            assertEquals(1, gateway.calls)
+        }
+
+    @Test
+    fun searchFailuresAndAMissingGatewayAreReportedWithoutThrowing() =
+        runBlocking {
+            val failing = NexusAppController(InMemoryThemeStore(), searchGateway = FakeSearchGateway(fail = true))
+            failing.search("garden")
+            assertEquals("search_unavailable", failing.searchError)
+            assertTrue(failing.searchLoaded)
+            assertFalse(failing.searchLoading)
+
+            val missing = NexusAppController(InMemoryThemeStore())
+            missing.search("garden")
+            assertEquals("core_unavailable", missing.searchError)
+            assertTrue(missing.searchLoaded)
         }
 
     @Test
@@ -997,6 +1094,36 @@ class NexusAppControllerTest {
         }
     }
 
+    private class FakeSearchGateway(
+        private val pages: MutableList<SearchPage> = mutableListOf(searchPage(emptyList())),
+        private val fail: Boolean = false,
+    ) : SearchGateway {
+        var calls: Int = 0
+            private set
+        var lastRequest: SearchRequest? = null
+            private set
+        var lastCursor: String? = null
+            private set
+
+        override suspend fun search(
+            request: SearchRequest,
+            cursor: String?,
+            limit: Int,
+        ): SearchPage {
+            calls++
+            lastRequest = request
+            lastCursor = cursor
+            if (fail) {
+                error("search failed")
+            }
+            val index = cursor?.removePrefix("p")?.toIntOrNull() ?: 0
+            return pages.getOrElse(index) { pages.last() }
+        }
+
+        override suspend fun cancel(opId: Long): SearchCancelResult =
+            SearchCancelResult(opId, SearchCancelOutcome.ALREADY_TERMINAL, false)
+    }
+
     private class FakeDownloadGateway(
         private val pages: MutableList<DownloadPage> = mutableListOf(DownloadPage(emptyList(), null)),
         private val commandResult: DownloadResult = DownloadResult.Done("dl-a"),
@@ -1305,5 +1432,67 @@ private fun explorePage(
                 indexedAtEpochMillis = null,
                 deadlineMillis = 2_000,
                 notes = listOf("networking_disabled"),
+            ),
+    )
+
+private fun searchItem(
+    name: String,
+    kind: SearchKind = SearchKind.PUBLICATION,
+): SearchItem =
+    SearchItem(
+        kind = kind,
+        recordId = "record-$name",
+        contentId = "content-$name",
+        identityId = "nx1owner",
+        title = "Result $name",
+        summary = "Summary $name",
+        category = PublicationCategory.DOCUMENTS,
+        tags = listOf("tag-$name"),
+        revision = 1,
+        publishedAtEpochMillis = 0,
+        updatedAtEpochMillis = 0,
+        availability = PublicationAvailability.LOCAL,
+        source = SearchSource.LOCAL,
+        cached = false,
+        rank = 0,
+        conflicts = emptyList(),
+        sameContentCount = 1,
+        verified = true,
+    )
+
+private fun searchPage(
+    items: List<SearchItem>,
+    nextCursor: String? = null,
+): SearchPage =
+    SearchPage(
+        opId = 41,
+        queryHash = "hash",
+        generation = 1,
+        sort = SearchSort.RELEVANCE,
+        indexedAtEpochMillis = null,
+        deadlineMillis = 10_000,
+        items = items,
+        totalMatches = 7,
+        nextCursor = nextCursor,
+        pageComplete = nextCursor == null,
+        providersPending = false,
+        candidateLimitReached = false,
+        coverage =
+            SearchCoverage(
+                label = "Local verified index",
+                local = true,
+                cached = false,
+                distributed = false,
+                complete = nextCursor == null,
+                mayBeIncomplete = true,
+                providersQueried = 0,
+                providersSucceeded = 0,
+                providersFailed = 0,
+                providersTimedOut = 0,
+                providersUnsupported = 0,
+                indexedAtEpochMillis = null,
+                deadlineMillis = 10_000,
+                notes = listOf("networking_disabled"),
+                providers = emptyList(),
             ),
     )

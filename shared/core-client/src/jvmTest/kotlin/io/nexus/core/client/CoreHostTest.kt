@@ -25,6 +25,12 @@ import io.nexus.core.api.ReplicaEvent
 import io.nexus.core.api.ReplicaGateway
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.ReplicaState
+import io.nexus.core.api.SearchCancelOutcome
+import io.nexus.core.api.SearchGateway
+import io.nexus.core.api.SearchKind
+import io.nexus.core.api.SearchRequest
+import io.nexus.core.api.SearchSort
+import io.nexus.core.api.SearchSource
 import io.nexus.core.api.UnpublishResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -375,6 +381,115 @@ class CoreHostTest {
                 assertFailsWith<IllegalArgumentException> {
                     host.explore(limit = CoreHost.MAX_EXPLORE_LIMIT + 1)
                 }
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun searchDecodesRowsCoverageAndCursor() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val page =
+                    (host as SearchGateway).search(
+                        request =
+                            SearchRequest(
+                                query = "garden",
+                                kind = SearchKind.PUBLICATION,
+                                category = PublicationCategory.DOCUMENTS,
+                                tags = listOf("garden"),
+                                sort = SearchSort.RECENCY,
+                            ),
+                        limit = 20,
+                    )
+
+                assertEquals(41L, page.opId)
+                assertEquals("hash-41", page.queryHash)
+                assertEquals(SearchSort.RECENCY, page.sort)
+                assertEquals(7, page.totalMatches)
+                assertEquals("search-cursor", page.nextCursor)
+                assertFalse(page.pageComplete)
+                assertFalse(page.providersPending)
+                assertTrue(page.candidateLimitReached)
+                val item = page.items.single()
+                assertEquals(SearchKind.PUBLICATION, item.kind)
+                assertEquals(PUBLICATION_ID, item.recordId)
+                assertEquals(2L, item.revision)
+                assertEquals(-3L, item.rank)
+                assertEquals(SearchSource.LOCAL, item.source)
+                assertEquals(PublicationAvailability.LOCAL, item.availability)
+                assertEquals("revision_conflict", item.conflicts.single().code)
+                assertEquals(2, item.sameContentCount)
+                assertTrue(item.cached)
+                assertTrue(item.verified)
+                val coverage = page.coverage
+                assertTrue(coverage != null)
+                assertEquals("Local verified index", coverage.label)
+                assertFalse(coverage.distributed)
+                assertEquals(1, coverage.providersUnsupported)
+                assertEquals("peer-search", coverage.providers.single().providerId)
+                assertEquals("unsupported", coverage.providers.single().state)
+
+                assertEquals(CoreHost.SEARCH_QUERY_METHOD_ID, bridge.lastMethodId)
+                val params = bridge.lastParams
+                assertEquals("garden", (params?.mapGet("query") as? CborValue.Text)?.value)
+                assertEquals("publication", (params?.mapGet("kind") as? CborValue.Text)?.value)
+                assertEquals("documents", (params?.mapGet("category") as? CborValue.Text)?.value)
+                assertEquals("recency", (params?.mapGet("sort") as? CborValue.Text)?.value)
+                assertEquals(20L, (params?.mapGet("limit") as? CborValue.Unsigned)?.value?.toLong())
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun searchRejectsPagesLargerThanTheCoreAccepts() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                assertFailsWith<IllegalArgumentException> {
+                    (host as SearchGateway).search(SearchRequest("garden"), limit = CoreHost.MAX_SEARCH_LIMIT + 1)
+                }
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun searchCancelDecodesTheTerminalOutcome() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge(events = listOf(coreStateEvent("ready"))) },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                host.start()
+
+                val result = (host as SearchGateway).cancel(41L)
+
+                assertEquals(41L, result.opId)
+                assertEquals(SearchCancelOutcome.ALREADY_TERMINAL, result.outcome)
+                assertFalse(result.cancelled)
             } finally {
                 host.close()
                 scope.cancel()
@@ -1055,6 +1170,8 @@ class CoreHostTest {
         private val publicationEntries: List<CborValue> = emptyList(),
         private val publicationDetail: CborValue? = null,
         private val explorePage: CborValue? = null,
+        private val searchPage: CborValue? = null,
+        private val searchCancelResponse: CborValue? = null,
         private val downloadPage: CborValue? = null,
         private val downloadCommandResponse: CborValue? = null,
         private val downloadCommandError: CborValue? = null,
@@ -1067,6 +1184,14 @@ class CoreHostTest {
 
         @Volatile
         var destroyed: Boolean = false
+
+        @Volatile
+        var lastMethodId: Int = 0
+            private set
+
+        @Volatile
+        var lastParams: CborValue? = null
+            private set
 
         @Volatile
         var bytesWritten: Long = 0L
@@ -1104,6 +1229,8 @@ class CoreHostTest {
             methodId: Int,
             request: ByteArray,
         ): NativeBytesResult {
+            lastMethodId = methodId
+            lastParams = decodeCbor(request, CborLimits.Default).mapGet("params")
             if (methodId == CoreHost.IDENTITY_CREATE_METHOD_ID && failCreate) {
                 return NativeBytesResult(
                     NativeStatus.OK,
@@ -1160,6 +1287,7 @@ class CoreHostTest {
 
         private fun resultFor(methodId: Int): CborValue =
             exploreResultFor(methodId)
+                ?: searchResultFor(methodId)
                 ?: publicationResultFor(methodId)
                 ?: downloadResultFor(methodId)
                 ?: replicaResultFor(methodId)
@@ -1206,6 +1334,26 @@ class CoreHostTest {
                 explorePage ?: exploreResult()
             } else {
                 null
+            }
+
+        private fun searchResultFor(methodId: Int): CborValue? =
+            when (methodId) {
+                CoreHost.SEARCH_QUERY_METHOD_ID -> {
+                    searchPage ?: searchResult()
+                }
+
+                CoreHost.SEARCH_CANCEL_METHOD_ID -> {
+                    searchCancelResponse
+                        ?: CborValue.textMap(
+                            "op_id" to CborValue.Unsigned(41u),
+                            "outcome" to CborValue.Text("already_terminal"),
+                            "cancelled" to CborValue.Bool(false),
+                        )
+                }
+
+                else -> {
+                    null
+                }
             }
 
         private fun publicationResultFor(methodId: Int): CborValue? =
@@ -1511,6 +1659,82 @@ class CoreHostTest {
                 "next_cursor" to CborValue.Null,
                 "page_complete" to CborValue.Bool(true),
                 "coverage" to exploreCoverage(),
+            )
+
+        private fun searchItem(): CborValue =
+            CborValue.textMap(
+                "kind" to CborValue.Text("publication"),
+                "record_id" to CborValue.Text(PUBLICATION_ID),
+                "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                "identity_id" to CborValue.Text(IDENTITY_ID),
+                "title" to CborValue.Text("Garden notes"),
+                "summary" to CborValue.Text("Notes for the garden plan."),
+                "category" to CborValue.Text("documents"),
+                "tags" to CborValue.Array(listOf(CborValue.Text("garden"))),
+                "revision" to CborValue.Unsigned(2u),
+                "published_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "updated_at_ms" to CborValue.Unsigned(1_700_000_100_000u),
+                "availability" to CborValue.Text("local"),
+                "source" to CborValue.Text("local"),
+                "cached" to CborValue.Bool(true),
+                "rank" to CborValue.Negative(-3),
+                "conflicts" to
+                    CborValue.Array(
+                        listOf(
+                            CborValue.textMap(
+                                "code" to CborValue.Text("revision_conflict"),
+                                "detail" to CborValue.Text("A newer revision exists on this device."),
+                            ),
+                        ),
+                    ),
+                "same_content_count" to CborValue.Unsigned(2u),
+                "verified" to CborValue.Bool(true),
+            )
+
+        private fun searchCoverage(): CborValue =
+            CborValue.textMap(
+                "label" to CborValue.Text("Local verified index"),
+                "local" to CborValue.Bool(true),
+                "cached" to CborValue.Bool(true),
+                "distributed" to CborValue.Bool(false),
+                "complete" to CborValue.Bool(false),
+                "may_be_incomplete" to CborValue.Bool(true),
+                "providers_queried" to CborValue.Unsigned(1u),
+                "providers_succeeded" to CborValue.Unsigned(0u),
+                "providers_failed" to CborValue.Unsigned(0u),
+                "providers_timed_out" to CborValue.Unsigned(0u),
+                "providers_unsupported" to CborValue.Unsigned(1u),
+                "indexed_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "deadline_ms" to CborValue.Unsigned(10_000u),
+                "notes" to CborValue.Array(listOf(CborValue.Text("networking_disabled"))),
+                "providers" to
+                    CborValue.Array(
+                        listOf(
+                            CborValue.textMap(
+                                "provider_id" to CborValue.Text("peer-search"),
+                                "state" to CborValue.Text("unsupported"),
+                                "records" to CborValue.Unsigned(0u),
+                                "detail" to CborValue.Text("protocol_unsupported"),
+                            ),
+                        ),
+                    ),
+            )
+
+        private fun searchResult(): CborValue =
+            CborValue.textMap(
+                "op_id" to CborValue.Unsigned(41u),
+                "query_hash" to CborValue.Text("hash-41"),
+                "generation" to CborValue.Unsigned(3u),
+                "sort" to CborValue.Text("recency"),
+                "indexed_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "deadline_ms" to CborValue.Unsigned(10_000u),
+                "results" to CborValue.Array(listOf(searchItem())),
+                "total_matches" to CborValue.Unsigned(7u),
+                "next_cursor" to CborValue.Text("search-cursor"),
+                "page_complete" to CborValue.Bool(false),
+                "providers_pending" to CborValue.Bool(false),
+                "candidate_limit_reached" to CborValue.Bool(true),
+                "coverage" to searchCoverage(),
             )
 
         private fun downloadRecord(): CborValue =
