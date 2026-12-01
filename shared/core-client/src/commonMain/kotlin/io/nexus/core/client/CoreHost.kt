@@ -31,6 +31,19 @@ import io.nexus.core.api.LibraryGateway
 import io.nexus.core.api.LibraryPage
 import io.nexus.core.api.LocalImport
 import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.NatReachability
+import io.nexus.core.api.NetworkConnectivity
+import io.nexus.core.api.NetworkDht
+import io.nexus.core.api.NetworkDiagnosis
+import io.nexus.core.api.NetworkGateway
+import io.nexus.core.api.NetworkOperation
+import io.nexus.core.api.NetworkPeer
+import io.nexus.core.api.NetworkPeerPage
+import io.nexus.core.api.NetworkPeerState
+import io.nexus.core.api.NetworkRelay
+import io.nexus.core.api.NetworkRelayServer
+import io.nexus.core.api.NetworkState
+import io.nexus.core.api.NetworkStatus
 import io.nexus.core.api.PublicationAvailability
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublicationGateway
@@ -98,6 +111,7 @@ public class CoreHost(
     DownloadGateway,
     ReplicaGateway,
     SearchGateway,
+    NetworkGateway,
     AutoCloseable {
     private val mutableStatus = MutableStateFlow(CoreStatus.unavailable())
     private val mutableIdentityStatus = MutableStateFlow(IdentityStatus.unavailable())
@@ -467,6 +481,83 @@ public class CoreHost(
             outcome = SearchCancelOutcome.fromWire(value.text("outcome")),
             cancelled = value.boolean("cancelled") ?: false,
         )
+    }
+
+    /**
+     * Reads the core's aggregate network status.
+     *
+     * The values are observations from this process. A public NAT status and a
+     * confirmed address are not a promise that a peer can reach this node now.
+     */
+    override suspend fun status(): NetworkStatus = decodeNetworkStatus(invoke(NETWORK_STATUS_METHOD_ID))
+
+    /** Reads the compact connectivity diagnosis, including the core's hint. */
+    override suspend fun diagnose(): NetworkDiagnosis = decodeNetworkDiagnosis(invoke(NETWORK_CONNECTIVITY_METHOD_ID))
+
+    /** Reads one page of observed peers, ordered by peer ID. */
+    override suspend fun peers(
+        cursor: String?,
+        limit: Int,
+    ): NetworkPeerPage {
+        require(limit in 1..MAX_NETWORK_PEER_LIMIT) {
+            "limit must be between 1 and $MAX_NETWORK_PEER_LIMIT"
+        }
+        val params = mutableListOf<Pair<String, CborValue>>("limit" to CborValue.unsigned(limit.toLong()))
+        if (cursor != null) {
+            params += "cursor" to CborValue.Text(cursor)
+        }
+        return decodeNetworkPeerPage(invoke(NETWORK_PEERS_METHOD_ID, paramMap(params)))
+    }
+
+    /** Reads the configured bootstrap entries. */
+    override suspend fun bootstrap(): List<String> = invoke(NETWORK_BOOTSTRAP_LIST_METHOD_ID).stringList("bootstrap")
+
+    /** Adds one bootstrap entry and returns the updated list. */
+    override suspend fun addBootstrap(multiaddr: String): List<String> =
+        networkMultiaddrCommand(NETWORK_BOOTSTRAP_ADD_METHOD_ID, multiaddr, "bootstrap")
+
+    /** Removes one bootstrap entry and returns the updated list. */
+    override suspend fun removeBootstrap(multiaddr: String): List<String> =
+        networkMultiaddrCommand(NETWORK_BOOTSTRAP_REMOVE_METHOD_ID, multiaddr, "bootstrap")
+
+    /** Reads the configured community relays. */
+    override suspend fun relays(): List<String> = invoke(NETWORK_RELAY_LIST_METHOD_ID).stringList("relays")
+
+    /** Adds one community relay and returns the updated list. */
+    override suspend fun addRelay(multiaddr: String): List<String> =
+        networkMultiaddrCommand(NETWORK_RELAY_ADD_METHOD_ID, multiaddr, "relays")
+
+    /** Removes one community relay and returns the updated list. */
+    override suspend fun removeRelay(multiaddr: String): List<String> =
+        networkMultiaddrCommand(NETWORK_RELAY_REMOVE_METHOD_ID, multiaddr, "relays")
+
+    /** Asks the core to redial one peer, or every configured peer when null. */
+    override suspend fun reconnect(peerId: String?): NetworkOperation {
+        val params = mutableListOf<Pair<String, CborValue>>()
+        if (peerId != null) {
+            require(peerId.isNotEmpty() && peerId.length <= MAX_NETWORK_PEER_ID) {
+                "peer_id is out of bounds"
+            }
+            params += "peer_id" to CborValue.Text(peerId)
+        }
+        val value = invoke(NETWORK_RECONNECT_METHOD_ID, paramMap(params))
+        return NetworkOperation(
+            opId = value.unsigned("op_id") ?: 0L,
+            accepted = value.boolean("accepted") ?: false,
+        )
+    }
+
+    private suspend fun networkMultiaddrCommand(
+        methodId: Int,
+        multiaddr: String,
+        key: String,
+    ): List<String> {
+        require(multiaddr.isNotEmpty() && multiaddr.length <= MAX_NETWORK_MULTIADDR) {
+            "multiaddr is out of bounds"
+        }
+        val value =
+            invoke(methodId, paramMap(mutableListOf("multiaddr" to CborValue.Text(multiaddr))))
+        return value.stringList(key)
     }
 
     /**
@@ -1052,6 +1143,139 @@ public class CoreHost(
         )
     }
 
+    private fun decodeNetworkStatus(value: CborValue): NetworkStatus =
+        NetworkStatus(
+            state = NetworkState.fromWire(value.text("state")),
+            connectivity = NetworkConnectivity.fromWire(value.text("connectivity")),
+            peerId = value.text("peer_id").orEmpty(),
+            transports = value.stringList("transports"),
+            listenAddresses = value.stringList("listen_addresses"),
+            observedAddresses = value.stringList("observed_addresses"),
+            confirmedAddresses = value.stringList("confirmed_addresses"),
+            peerCount = value.count("peer_count"),
+            connectionCount = value.count("connection_count"),
+            bootstrapConfigured = value.count("bootstrap_configured"),
+            bootstrapConnected = value.count("bootstrap_connected"),
+            dialAttempts = value.unsigned("dial_attempts") ?: 0L,
+            dialFailures = value.unsigned("dial_failures") ?: 0L,
+            requestsServed = value.unsigned("requests_served") ?: 0L,
+            requestsRejected = value.unsigned("requests_rejected") ?: 0L,
+            dht = decodeNetworkDht(value),
+            natStatus = NatReachability.fromWire(value.text("nat_status")),
+            natPublicAddress = value.text("nat_public_address"),
+            natProbes = value.unsigned("nat_probes") ?: 0L,
+            relay = decodeNetworkRelay(value),
+            fallbackAttempts = value.unsigned("fallback_attempts") ?: 0L,
+            fallbackSuccesses = value.unsigned("fallback_successes") ?: 0L,
+            directConnections = value.count("direct_connections"),
+            relayedConnections = value.count("relayed_connections"),
+            directUpgrades = value.unsigned("direct_upgrades") ?: 0L,
+            holePunchFailures = value.unsigned("hole_punch_failures") ?: 0L,
+            relayServer = decodeNetworkRelayServer(value),
+            lastPath = value.text("last_path"),
+            lastError = value.text("last_error"),
+        )
+
+    private fun decodeNetworkDht(value: CborValue): NetworkDht =
+        NetworkDht(
+            mode = value.text("dht_mode").orEmpty(),
+            routingPeers = value.count("dht_routing_peers"),
+            bootstrapped = value.boolean("dht_bootstrapped") ?: false,
+            queriesStarted = value.unsigned("dht_queries_started") ?: 0L,
+            queriesFailed = value.unsigned("dht_queries_failed") ?: 0L,
+            recordsAccepted = value.unsigned("dht_records_accepted") ?: 0L,
+            recordsRejected = value.unsigned("dht_records_rejected") ?: 0L,
+            providersAccepted = value.unsigned("dht_providers_accepted") ?: 0L,
+            providersRejected = value.unsigned("dht_providers_rejected") ?: 0L,
+            publishSuccesses = value.unsigned("dht_publish_successes") ?: 0L,
+            publishFailures = value.unsigned("dht_publish_failures") ?: 0L,
+        )
+
+    private fun decodeNetworkRelay(value: CborValue): NetworkRelay =
+        NetworkRelay(
+            clientEnabled = value.boolean("relay_client_enabled") ?: false,
+            fallbackEnabled = value.boolean("relay_fallback_enabled") ?: false,
+            configured = value.count("relays_configured"),
+            connected = value.count("relays_connected"),
+            reservations = value.count("relay_reservations"),
+            reservationFailures = value.unsigned("relay_reservation_failures") ?: 0L,
+            circuitsEstablished = value.unsigned("relay_circuits_established") ?: 0L,
+            dataLimitBytes = value.unsigned("relay_data_limit_bytes"),
+            durationLimitSeconds = value.unsigned("relay_duration_limit_secs"),
+        )
+
+    private fun decodeNetworkRelayServer(value: CborValue): NetworkRelayServer =
+        NetworkRelayServer(
+            enabled = value.boolean("relay_server_enabled") ?: false,
+            reservations = value.count("relay_server_reservations"),
+            circuits = value.count("relay_server_circuits"),
+            circuitsAccepted = value.unsigned("relay_server_circuits_accepted") ?: 0L,
+            circuitsClosed = value.unsigned("relay_server_circuits_closed") ?: 0L,
+            denied = value.unsigned("relay_server_denied") ?: 0L,
+            maxCircuitBytes = value.unsigned("relay_server_max_circuit_bytes"),
+            maxCircuitDurationSeconds = value.unsigned("relay_server_max_circuit_duration_secs"),
+        )
+
+    private fun decodeNetworkDiagnosis(value: CborValue): NetworkDiagnosis =
+        NetworkDiagnosis(
+            connectivity = NetworkConnectivity.fromWire(value.text("connectivity")),
+            state = NetworkState.fromWire(value.text("state")),
+            natStatus = NatReachability.fromWire(value.text("nat_status")),
+            natPublicAddress = value.text("nat_public_address"),
+            relayFallbackEnabled = value.boolean("relay_fallback_enabled") ?: false,
+            relaysConfigured = value.count("relays_configured"),
+            relaysConnected = value.count("relays_connected"),
+            relayReservations = value.count("relay_reservations"),
+            relayReservationFailures = value.unsigned("relay_reservation_failures") ?: 0L,
+            relayCircuitsEstablished = value.unsigned("relay_circuits_established") ?: 0L,
+            relayDataLimitBytes = value.unsigned("relay_data_limit_bytes"),
+            relayDurationLimitSeconds = value.unsigned("relay_duration_limit_secs"),
+            directConnections = value.count("direct_connections"),
+            relayedConnections = value.count("relayed_connections"),
+            fallbackAttempts = value.unsigned("fallback_attempts") ?: 0L,
+            fallbackSuccesses = value.unsigned("fallback_successes") ?: 0L,
+            directUpgrades = value.unsigned("direct_upgrades") ?: 0L,
+            holePunchFailures = value.unsigned("hole_punch_failures") ?: 0L,
+            lastPath = value.text("last_path"),
+            lastError = value.text("last_error"),
+            hint = value.text("hint").orEmpty(),
+        )
+
+    private fun decodeNetworkPeerPage(value: CborValue): NetworkPeerPage {
+        val peers =
+            (value.mapGet("peers") as? CborValue.Array)
+                ?.values
+                .orEmpty()
+                .mapNotNull(::decodeNetworkPeer)
+        return NetworkPeerPage(
+            peers = peers,
+            nextCursor = value.text("next_cursor"),
+            total = value.count("total"),
+        )
+    }
+
+    private fun decodeNetworkPeer(value: CborValue): NetworkPeer? {
+        val peerId = value.text("peer_id").orEmpty()
+        if (peerId.isEmpty()) {
+            return null
+        }
+        return NetworkPeer(
+            peerId = peerId,
+            state = NetworkPeerState.fromWire(value.text("state")),
+            direction = value.text("direction"),
+            transport = value.text("transport"),
+            remoteAddress = value.text("remote_address"),
+            lastSeenEpochMillis = value.unsigned("last_seen_ms") ?: 0L,
+            rttMillis = value.unsigned("rtt_ms"),
+            protocols = value.stringList("protocols"),
+            agentVersion = value.text("agent_version"),
+            connections = value.count("connections"),
+            path = value.text("path"),
+            relayPeerId = value.text("relay_peer_id"),
+            error = value.text("error"),
+        )
+    }
+
     private fun decodeDownloadPage(value: CborValue): DownloadPage {
         val items =
             (value.mapGet("items") as? CborValue.Array)
@@ -1526,6 +1750,8 @@ public class CoreHost(
     private fun CborValue.unsigned(key: String): Long? =
         (mapGet(key) as? CborValue.Unsigned)?.value?.takeIf { it <= Long.MAX_VALUE.toULong() }?.toLong()
 
+    private fun CborValue.count(key: String): Int = unsigned(key)?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
+
     private fun CborValue.boolean(key: String): Boolean? = (mapGet(key) as? CborValue.Bool)?.value
 
     private fun CborValue.asText(): String? = (this as? CborValue.Text)?.value
@@ -1577,6 +1803,45 @@ public class CoreHost(
 
         /** Largest page the core accepts for `search.query`. */
         public const val MAX_SEARCH_LIMIT: Int = 20
+
+        /** `network.status` method ID. */
+        public const val NETWORK_STATUS_METHOD_ID: Int = 0x0601
+
+        /** `network.peers` method ID. */
+        public const val NETWORK_PEERS_METHOD_ID: Int = 0x0602
+
+        /** `network.bootstrap_list` method ID. */
+        public const val NETWORK_BOOTSTRAP_LIST_METHOD_ID: Int = 0x0603
+
+        /** `network.bootstrap_add` method ID. */
+        public const val NETWORK_BOOTSTRAP_ADD_METHOD_ID: Int = 0x0604
+
+        /** `network.bootstrap_remove` method ID. */
+        public const val NETWORK_BOOTSTRAP_REMOVE_METHOD_ID: Int = 0x0605
+
+        /** `network.reconnect` method ID. */
+        public const val NETWORK_RECONNECT_METHOD_ID: Int = 0x0606
+
+        /** `network.relay_list` method ID. */
+        public const val NETWORK_RELAY_LIST_METHOD_ID: Int = 0x060A
+
+        /** `network.relay_add` method ID. */
+        public const val NETWORK_RELAY_ADD_METHOD_ID: Int = 0x060B
+
+        /** `network.relay_remove` method ID. */
+        public const val NETWORK_RELAY_REMOVE_METHOD_ID: Int = 0x060C
+
+        /** `network.connectivity` method ID. */
+        public const val NETWORK_CONNECTIVITY_METHOD_ID: Int = 0x060D
+
+        /** Largest page the core accepts for `network.peers`. */
+        public const val MAX_NETWORK_PEER_LIMIT: Int = 128
+
+        /** Longest multiaddr the core accepts for network settings. */
+        public const val MAX_NETWORK_MULTIADDR: Int = 512
+
+        /** Longest peer ID the core accepts for a reconnect request. */
+        public const val MAX_NETWORK_PEER_ID: Int = 128
 
         /** `download.start` method ID. */
         public const val DOWNLOAD_START_METHOD_ID: Int = 0x0801
