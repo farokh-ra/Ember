@@ -634,6 +634,7 @@ private fun LocalPublicationDetails(
                     tone = StatusTone.NEUTRAL,
                     actionLabel = strings.libraryRetry,
                     onAction = onRetry,
+                    showDemoNote = false,
                 )
             }
         }
