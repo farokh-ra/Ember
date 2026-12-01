@@ -1,7 +1,7 @@
-# UI and Core Integration: Slices 0-8 Evidence
+# UI and Core Integration: Slices 0-9 Evidence
 
-**Status:** slices 0-8 complete; slice 9 not started
-**Branch:** `feat/25-network-status`, PR targets `main`
+**Status:** slices 0-9 complete
+**Branch:** `feat/26-packaged-e2e`, PR targets `main`
 **Last updated:** 2026-12-01
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
@@ -21,7 +21,7 @@ the Rust core: the screens rendered demo data and the shells never created a
 | 6 | Hosting controls | Complete |
 | 7 | Search against real results | Complete |
 | 8 | Network status and settings from core state | Complete |
-| 9 | Packaged end-to-end flow on Windows, then Android | Not started |
+| 9 | Packaged end-to-end flow on Windows, then Android | Complete |
 
 ## 2. Slice 0: core lifecycle
 
@@ -354,9 +354,52 @@ Behaviour:
 - Bandwidth limits and the storage quota stay as clearly labelled demo values;
   they are not part of the core contract surface yet.
 
-## 11. Verification
+## 11. Slice 9: packaged end-to-end flow
 
-Local gate on 2026-12-01:
+| Change | Location |
+|---|---|
+| DPAPI `LocalFree` moved from the crypt32 library to kernel32, so the first secret can be written | `shared/core-client/.../DpapiSecretStore.kt` |
+| Windows-only DPAPI round-trip regression test | `shared/core-client/src/jvmTest/.../DpapiSecretStoreTest.kt` |
+| Core-backed panels no longer show the sample-data note | `shared/ui/.../components/StatePanel.kt`, `screens/DownloadsScreen.kt`, `screens/HostedFilesScreen.kt`, `screens/FileDetailsScreen.kt` |
+| Network entry points are read-only while the core reports `disabled`; command failures have their own banner title | `shared/ui/.../screens/NetworkStatusScreen.kt` |
+| Corrected Settings, Library, and network copy | `shared/ui/.../resources/NexusStrings.kt` |
+
+Evidence:
+
+| Flow | Windows 10 Pro 22H2, packaged build | Android emulator |
+|---|---|---|
+| Identity created | "DesktopSlice9" through the real core | "SliceNine" through the real core |
+| Import | `ember-desktop-e2e.txt`, 189 B, native picker | `ember-e2e-note.txt`, 106 B, system picker |
+| Publish | Signature verified, serving on this device, not announced | Signed, stored, not announced |
+| Explore | 1 record from the local index | 1 record from the local index |
+| Search "ember" | 1 of 1 results | 1 of 1 results |
+| Host and verify | 1 active replica, 189 B verified, not announced | 1 active replica, 106 B verified, not announced |
+| Downloads | Empty, no stored transfers | Empty, no stored transfers |
+| Network status | Core `disabled`: 0 peers, 0 connections, NAT disabled, relay fallback off, DHT `disabled` | Same core `disabled` state |
+
+- The packaged desktop build is `Ember 0.1.0 - Prototype build` from
+  `:apps:desktopApp:createDistributable`, using `%LOCALAPPDATA%\Ember\data`.
+- The Android run used the MuMuPlayerGlobal (MuMuNx) emulator image, Android 15
+  on x86_64, at `127.0.0.1:16384`, with the debug APK for `io.nexus.android`.
+- The first packaged Windows run could not create an identity: the core stayed
+  unavailable and the data root stayed empty. The DPAPI store called
+  `crypt32.LocalFree`, but `LocalFree` is exported by kernel32, so the binding
+  threw `UnsatisfiedLinkError` before the first secret was written. The store
+  now loads a separate kernel32 interface. A standalone probe reproduced the old
+  failure and the fixed round trip, and `DpapiSecretStoreTest` keeps the Windows
+  path covered.
+- The run exposed copy that read like live networking or like sample data. The
+  network entry-point editor is now read-only while the core reports `disabled`,
+  with a hint that the core refuses topology changes; command failures use a
+  "network change was refused" title instead of a state title; core-backed empty
+  states no longer carry the sample-data note; and the Library copy now says a
+  file leaves the list once it is published.
+- Every screen above read the running core. Networking stayed disabled in both
+  shells throughout, so no record was announced, discovered, or fetched.
+
+## 12. Verification
+
+Local gate on 2026-12-01 (slice 9):
 
 | Check | Result |
 |---|---|
@@ -365,30 +408,29 @@ Local gate on 2026-12-01:
 | `cargo fmt`, `cargo clippy -D warnings`, `cargo deny`, `cargo audit` | Passed |
 | Native builds | Not rebuilt in this gate (`-SkipNative`); this slice changes no Rust, FFI, or native surface |
 | `spotlessCheck` and `detekt` | Passed |
-| `:apps:androidApp:assembleDebug` | Passed |
+| `:apps:androidApp:assembleDebug` | Passed (up to date) |
 | `:apps:desktopApp:createDistributable` | Passed |
-| New Rust tests | No core changes in this slice; the network RPCs keep their existing core coverage |
-| Kotlin JVM tests | 168 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
-| New Kotlin tests | `CoreHostTest` 40 tests (3 Network); `NexusAppControllerTest` 53 tests (3 Network); `StateLabelsTest` 7 tests (2 core network state) |
+| New Rust tests | None |
+| Kotlin JVM tests | 169 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
+| New Kotlin tests | `DpapiSecretStoreTest` 1 test, Windows-only, `@TempDir` |
 | CycloneDX SBOM | 1,176 components (399 Rust, 777 Maven) |
-| Repository hygiene | Passed (403 files scanned) |
+| Repository hygiene | Passed (405 files scanned) |
 
-Seven `CoreHostTest` methods were expression-bodied and ended in a non-`Unit`
-value (`assertFailsWith` and `assertIs`), so JUnit discovered none of them. They
-now declare `runBlocking<Unit>` and run: `CoreHostTest` went from 33 discovered
-tests to 40 with no behaviour change. The declaration and result counts now
-match in every shared module.
+The first gate run failed at `:apps:desktopApp:createDistributable` because the
+packaged app from the end-to-end run still held files in the output directory.
+Closing the app and rerunning the same command passed; no code changed between
+the two runs.
 
-A separate concurrent `cargo test --workspace` run failed one timing-sensitive
-`nexus-ffi` C-ABI event-ordering test once. The same test passed in isolation
-and in a full rerun, and the gate run above passed, so it is recorded as a
-known flake rather than a regression.
+Slice 8 notes still apply: seven `CoreHostTest` methods were expression-bodied
+and JUnit discovered none of them until they declared `runBlocking<Unit>`, and a
+concurrent `cargo test --workspace` once failed the timing-sensitive `nexus-ffi`
+C-ABI event-ordering test, which passed in isolation and in the gate rerun.
 
-Lockfile note: crates.io yanked `sha2 0.11.2`, which turned `cargo deny`'s
-`yanked = "deny"` policy into a hard failure with no code change involved. The
-lock was moved back to the cached `sha2 0.11.1` with
-`cargo update -p sha2@0.11.2 --precise 0.11.1 --offline`. That is the only
-dependency change in this slice; the policy was not relaxed.
+Lockfile note (slice 8): crates.io yanked `sha2 0.11.2`, which turned `cargo
+deny`'s `yanked = "deny"` policy into a hard failure with no code change
+involved. The lock was moved back to the cached `sha2 0.11.1` with
+`cargo update -p sha2@0.11.2 --precise 0.11.1 --offline`; the policy was not
+relaxed.
 
 Dependency note: RustSec published RUSTSEC-2026-0620 during an earlier slice. It
 affects only the AVX-512 backend of `curve25519-dalek`. The direct 5.x copy was
@@ -400,36 +442,29 @@ x64 and Android arm64/x86_64 without an `avx512` backend `cfg` or
 in `deny.toml` and `.cargo/audit.toml` records that reasoning and should be
 removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
 
-## 12. Not verified
+## 13. Not verified
 
-- No packaged desktop or Android run created a real identity in this slice. The
-  DPAPI and Android Keystore paths compile but were not exercised at runtime.
-- No Android device, emulator, upgrade, Doze, low-memory, or soak evidence.
+- The DPAPI path ran only on Windows 10 Pro 22H2, and the Android Keystore path
+  only on an emulator image. Neither was exercised on Windows 11, a physical
+  Android device, or an upgraded install.
+- No physical Android device, OS upgrade, Doze, sleep-wake, low-memory, or soak
+  evidence. The Android run used one emulator image on one host.
 - No poor-network, mobile, IPv6, or network-change testing; networking stays
   disabled in both shells.
 - Identity backup, restore, reset, and profile editing are not implemented.
 - The identity status label reports only local availability. It does not imply
   that any network, publication, or transfer feature works.
-- No packaged desktop or Android run imported a real file in this slice. The
-  `FileDialog` and `OpenDocument` pickers compile but were not exercised at
-  runtime, and no Android device or emulator was used.
 - The library does not test multi-gigabyte files, very large page counts, disk
   exhaustion during import, or files changing size while they are streamed.
-- No packaged desktop or Android run published or unpublished a real file in
-  this slice. The core publication RPCs and the Kotlin gateway are covered by
-  tests, but the screens were not exercised against a running packaged core.
 - Networking is disabled in both shells, so no publication was announced,
   discovered, or fetched by a peer. The `announced = false` path is the only one
   observed; the announced and provider-announced paths are not exercised.
-- No Android device or emulator was used, and the publication flow was not
-  tested with the Android Keystore, activity recreation, or process death.
+- The Android publication flow ran only on the emulator; activity recreation,
+  process death, and Keystore upgrades were not tested.
 - Very large descriptions, exactly-10 and over-limit tags, 32-byte tag
   boundaries, and non-ASCII file names were not exercised through the UI.
 - Publishing a file, then unpublishing it, then re-importing the same bytes was
   not run end to end on a packaged build.
-- Network status reads real core state, but no packaged desktop or Android run
-  opened the screen against a running core. The RPCs, decoding, controller, and
-  screen wiring are covered by tests only.
 - No peer, bootstrap connection, relay reservation, relay circuit, or reconnect
   was observed against a running core. Both shells keep networking disabled, so
   the only reachable status is `disabled` with no peer and no transfer.
@@ -444,43 +479,32 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   exercised.
 - Bandwidth limits and the storage quota remain labelled demo values; they are
   not connected to the core and were not treated as real settings.
-- Hosting reads real core replica rows, but no packaged desktop or Android run
-  opened the screen against a running core. The RPC, decoding, controller, and
-  screen wiring are covered by tests only.
-- No replica was added, paused, resumed, verified, or removed against a running
-  packaged core. Both shells keep networking disabled, so the only reachable
-  outcome is a locally verified, unannounced replica.
+- Only the initial verify-and-host action ran against a packaged core. Pausing,
+  resuming, re-verifying, and removing a replica were not exercised through the
+  UI, and both shells keep networking disabled, so the reachable outcome is a
+  locally verified, unannounced replica.
 - The metered-network and low-battery serving gates are covered by fakes and core
   tests. This build reports neither network type nor battery level, so neither
   gate can trigger through the UI.
 - Announcement, peer serving, and peer fetch were not exercised, because
   discovery and transfer remain off.
-- No Android device or emulator was used for hosting, and the hosting screen was
-  not tested through activity recreation or process death.
+- The hosting screen was not tested through activity recreation, process death,
+  or an app restart.
 - Large replica counts (near the 500-row controller cap), stale cursors while a
   replica is removed, and a replica failing verification mid-listing were not
   exercised against a populated local index.
-- Downloads read stored core rows, but no packaged desktop or Android run opened
-  the screen against a running core. The RPC, decoding, controller, and screen
-  wiring are covered by tests only.
 - No real transfer was started, paused, resumed, cancelled, or removed. Both
   shells keep networking disabled, so the core refuses a start with
   `network_unavailable` and has no source peer to resume from. Progress events
   were exercised by unit-level fakes, not by a live transfer.
 - Multi-gigabyte downloads, disk exhaustion, corrupt chunks, source churn
   mid-transfer, and resume after process death were not exercised.
-- No packaged desktop or Android run opened Explore against a running core. The
-  RPC, decoding, controller, and screen wiring are covered by tests, but the
-  screen was not exercised on a packaged build.
 - Explore is local-only, so remote discovery, provider failures, partial remote
   coverage, and cross-peer results were not exercised at all.
 - Seeded shuffle across many pages, the 500-row cap, and large category counts
   were not exercised against a populated local index.
 - Very large summaries and tags, non-ASCII titles, and tombstoned records were
   not rendered in Explore on a packaged build.
-- Search reads the real local index, but no packaged desktop or Android run
-  opened the screen against a running core. The RPC, decoding, controller, and
-  screen wiring are covered by tests only.
 - Search is local-only in this build. Provider rows, remote coverage, provider
   failures, and partial remote results were not exercised because networking is
   disabled and the core has no provider to query.
@@ -493,14 +517,29 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   and error states were not exercised on a packaged build.
 - `search.cancel` is covered at the gateway and core level. No UI control calls
   it, so cancellation was never exercised from the screen.
+- Production signing was not available: the Android APK was a debug build and
+  the Windows executable was unsigned, so nothing was released or distributed.
+- Windows evidence is Windows 10 Pro 22H2 only. Windows 11 was not run, and the
+  Windows run used one 1600x900 display at 125% scaling.
+- The Compose Desktop main window exposes no UI Automation tree, so the desktop
+  run drove the content with synthetic pointer input at screen coordinates. The
+  same flow is not automatable through accessibility APIs or a headless driver.
+- Closed alpha or beta distribution, independent interoperability testing,
+  public infrastructure, legal review, and owner approvals were not available.
 - The RUSTSEC-2026-0620 exception was assessed only against this workspace's
   build settings. No owner or security review has approved it, and no
   AVX-512-capable runtime was tested.
 
-## 13. Next slice
+## 14. Next slice
 
-Slice 8 replaced the sample network status with real core network state and
-wired the related settings. Networking is still disabled in both shells, so the
-screen shows the core's disabled status and no peer can connect or transfer.
-The profile screen and the bandwidth and storage-quota settings remain sample
-data. Slice 9 is the packaged end-to-end flow on Windows, then Android.
+Slice 9 ran the packaged flow on Windows 10 and on an Android 15 emulator and
+found one release-blocking bug and a set of misleading copy. The bug is fixed
+and both platforms now create an identity, import, publish, explore, search,
+host, and read the core's disabled network status with real state.
+
+The profile screen, bandwidth limits, and storage quota are still sample data,
+and networking stays disabled in both shells. The remaining work is the honest
+list in section 13: production signing, real devices, Windows 11, poor networks,
+Doze and sleep-wake, soak and low-memory runs, closed alpha or beta,
+interoperability, public infrastructure, and owner review of the RUSTSEC
+exception.

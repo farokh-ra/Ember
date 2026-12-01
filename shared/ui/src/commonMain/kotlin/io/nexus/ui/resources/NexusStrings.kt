@@ -751,6 +751,8 @@ public interface NexusStrings {
     public val networkRetry: String
     public val networkReadFailed: String
     public val networkCommandFailed: String
+    public val networkCommandFailedTitle: String
+    public val networkEntryPointsReadOnly: String
     public val networkAddressRequired: String
     public val networkPeerId: String
     public val networkTransports: String
@@ -1307,8 +1309,8 @@ public object EnglishNexusStrings : NexusStrings {
         "Files imported into this device. They are stored locally and are not published or shared."
     override val libraryLocalOnlyTitle: String = "Local files only"
     override val libraryLocalOnlyBody: String =
-        "Imported files stay on this device. Publishing, serving, and networking arrive in a later build, " +
-            "so nothing here is visible to anyone else."
+        "Imported files stay on this device. You can publish a local record and host a verified copy, but " +
+            "networking is disabled, so nothing here is announced or shared with a peer."
     override val libraryImport: String = "Import a file"
     override val libraryImporting: String = "Importing…"
     override val libraryImportDone: (String) -> String = { name -> "Imported $name" }
@@ -1320,7 +1322,8 @@ public object EnglishNexusStrings : NexusStrings {
         "This build cannot open a file picker, so importing is unavailable."
     override val libraryEmptyTitle: String = "No imported files yet"
     override val libraryEmptyBody: String =
-        "Import a file to keep a verified local copy. It stays on this device and is not shared."
+        "Import a file to keep a verified local copy. It stays on this device and is not shared. A file " +
+            "leaves this list once you publish it; published files appear in Explore."
     override val libraryErrorTitle: String = "The library could not be read"
     override val libraryErrorBody: String =
         "The local core did not return the imported file list. Your files were not changed."
@@ -1549,7 +1552,8 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val settingsTitle: String = "Settings"
     override val settingsSubtitle: String =
-        "Local settings work in this preview. Network and identity controls are placeholders."
+        "Local settings work in this preview. Identity backup and network entry-point editing are not " +
+            "available yet."
     override val settingsAppearance: String = "Appearance"
     override val settingsTheme: String = "Theme"
     override val settingsThemeSystem: String = "System"
@@ -1720,6 +1724,10 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkRetry: String = "Retry"
     override val networkReadFailed: String = "The core could not read its network state."
     override val networkCommandFailed: String = "The core refused that network change."
+    override val networkCommandFailedTitle: String = "The network change was refused."
+    override val networkEntryPointsReadOnly: String =
+        "Entry points can be edited once networking is enabled in a later build. The core refuses topology " +
+            "changes while its networking layer is off."
     override val networkAddressRequired: String = "Enter a multiaddr before adding an entry."
     override val networkPeerId: String = "Peer ID"
     override val networkTransports: String = "Transports"
