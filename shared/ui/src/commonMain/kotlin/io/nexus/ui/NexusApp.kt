@@ -316,10 +316,23 @@ private fun NexusScreenHost(
 
         AppDestination.Search -> {
             SearchScreen(
-                scenario = scenario,
-                network = network,
-                onScenarioChange = onScenarioChange,
-                onNetworkChange = onNetworkChange,
+                coreReady = LocalCoreStatus.current.isReady,
+                query = controller.searchQuery,
+                items = controller.searchItems,
+                coverage = controller.searchCoverage,
+                totalMatches = controller.searchTotalMatches,
+                sort = controller.searchSort,
+                category = controller.searchCategory,
+                loading = controller.searchLoading,
+                loaded = controller.searchLoaded,
+                error = controller.searchError,
+                hasMore = controller.searchHasMore,
+                onSearch = { text -> scope.launch { controller.search(text) } },
+                onSortChange = { sort -> scope.launch { controller.setSearchSort(sort) } },
+                onCategoryChange = { category -> scope.launch { controller.setSearchCategory(category) } },
+                onLoadMore = { scope.launch { controller.loadMoreSearch() } },
+                onRetry = { scope.launch { controller.retrySearch() } },
+                onClear = controller::clearSearch,
                 onOpenFile = { recordId -> controller.navigateTo(AppDestination.FileDetails(recordId)) },
             )
         }

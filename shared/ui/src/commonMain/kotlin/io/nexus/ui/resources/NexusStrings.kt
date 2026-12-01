@@ -194,19 +194,33 @@ public interface NexusStrings {
     public val searchPlaceholder: String
     public val searchAction: String
     public val searchClear: String
-    public val searchCoverage: String
     public val searchResultCount: (Int) -> String
     public val searchBlankTitle: String
     public val searchBlankBody: String
     public val searchNoResultsTitle: String
     public val searchNoResultsBody: String
     public val searchClearFilters: String
-    public val searchPartial: String
-    public val searchCoverageOffline: String
-    public val searchCoveragePartial: String
     public val searchShowing: (Int, Int) -> String
     public val searchLoadMore: String
-    public val searchOpen: String
+    public val searchLocalOnlyTitle: String
+    public val searchLocalOnlyBody: String
+    public val searchCoverageLocalOnly: String
+    public val searchCoverageMayBeIncomplete: String
+    public val searchSortLabel: String
+    public val searchSortRelevance: String
+    public val searchSortRecency: String
+    public val searchSortAvailability: String
+    public val searchKindProfile: String
+    public val searchSourceProvider: String
+    public val searchProfileNoPage: String
+    public val searchConflictCount: (Int) -> String
+    public val searchUnavailableTitle: String
+    public val searchUnavailableBody: String
+    public val searchErrorTitle: String
+    public val searchErrorBody: String
+    public val searchRetry: String
+    public val searchLoadingTitle: String
+    public val searchLoadingBody: String
 
     // Profile.
     public val profileTitle: String
@@ -729,8 +743,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val demoBadge: String = "DEMO DATA"
     override val demoBannerShort: String = "Prototype build — some screens use sample data"
     override val demoBannerBody: String =
-        "Identity, core lifecycle, library, publish, local Explore, downloads, and hosting state are real. " +
-            "Search, network status, and profile still show sample data. Transfers and announcements stay " +
+        "Identity, core lifecycle, library, publish, local Explore, search, downloads, and hosting state are real. " +
+            "Network status and profile still show sample data. Transfers and announcements stay " +
             "disabled while networking is off."
     override val demoContent: String = "Demo content"
     override val sampleRecord: String = "Sample record"
@@ -817,7 +831,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val welcomeSecondary: String = "Preview the interface with sample data"
     override val welcomeSampleNoticeTitle: String = "Sample screens stay labelled"
     override val welcomeSampleNoticeBody: String =
-        "Your identity is real and stored on this device. Explore, search, and download screens " +
+        "Your identity is real and stored on this device. Network status and profile screens " +
             "still use sample data until later slices connect them to the core."
     override val welcomeValueLocalTitle: String = "Local-first"
     override val welcomeValueLocalBody: String =
@@ -932,30 +946,48 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val searchTitle: String = "Search"
     override val searchSubtitle: String =
-        "Search local and discovered metadata. Results are not guaranteed complete."
-    override val searchPlaceholder: String = "Search demo titles, tags, or uploader"
+        "Search verified records on this device. Results may be incomplete."
+    override val searchPlaceholder: String = "Search titles, tags, or uploader"
     override val searchAction: String = "Search"
     override val searchClear: String = "Clear search"
-    override val searchCoverage: String =
-        "Demo index only · results are not complete · freshness: sample data"
     override val searchResultCount: (Int) -> String = { count -> "Results: $count" }
-    override val searchBlankTitle: String = "Search the demo catalogue"
+    override val searchBlankTitle: String = "Search this device"
     override val searchBlankBody: String =
-        "Try a title, tag, or uploader. Results are sample data, not a live network search."
-    override val searchNoResultsTitle: String = "No demo results"
-    override val searchNoResultsBody: String = "No sample record matches this query and category."
+        "Enter a title, tag, or uploader. Search reads records this device verified; " +
+            "networking is off, so no peer or index provider is queried."
+    override val searchNoResultsTitle: String = "No matching records"
+    override val searchNoResultsBody: String = "No verified local record matches this query and filter."
     override val searchClearFilters: String = "Clear filters"
-    override val searchPartial: String =
-        "Partial results: this preview searches sample metadata only."
-    override val searchCoverageOffline: String =
-        "Offline · cached local sample data only · results may be incomplete"
-    override val searchCoveragePartial: String =
-        "Partial coverage · some index providers are unavailable · results may be incomplete"
     override val searchShowing: (Int, Int) -> String = { shown, total ->
         "Showing $shown of $total results"
     }
     override val searchLoadMore: String = "Load more results"
-    override val searchOpen: String = "Open file details"
+    override val searchLocalOnlyTitle: String = "Verified local index"
+    override val searchLocalOnlyBody: String =
+        "Search reads records this device has verified. Peers and optional index providers are " +
+            "not queried while networking is off."
+    override val searchCoverageLocalOnly: String = "Local results only; no provider contributed rows."
+    override val searchCoverageMayBeIncomplete: String =
+        "Results may be incomplete; the local candidate set is bounded."
+    override val searchSortLabel: String = "Order"
+    override val searchSortRelevance: String = "Relevance"
+    override val searchSortRecency: String = "Recent"
+    override val searchSortAvailability: String = "Available"
+    override val searchKindProfile: String = "Profile"
+    override val searchSourceProvider: String = "From provider"
+    override val searchProfileNoPage: String = "Profile pages are not available yet."
+    override val searchConflictCount: (Int) -> String = { count ->
+        if (count == 1) "1 conflict" else "$count conflicts"
+    }
+    override val searchUnavailableTitle: String = "Core unavailable"
+    override val searchUnavailableBody: String =
+        "Search needs the local core. Start the core to read verified records."
+    override val searchErrorTitle: String = "Search failed"
+    override val searchErrorBody: String =
+        "The core could not complete this search. Nothing was fetched from a peer."
+    override val searchRetry: String = "Retry search"
+    override val searchLoadingTitle: String = "Searching the local index"
+    override val searchLoadingBody: String = "The core is reading verified records on this device."
 
     override val profileTitle: String = "Profile"
     override val profileSubtitle: String = "A public profile is a signed record. This one is sample data."
