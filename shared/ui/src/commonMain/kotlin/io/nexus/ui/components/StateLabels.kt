@@ -1,6 +1,7 @@
 package io.nexus.ui.components
 
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.nexus.core.api.NetworkState
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
 import io.nexus.ui.icons.NexusIcons
@@ -34,6 +35,43 @@ public fun networkStateTone(state: PreviewNetworkState): StatusTone =
         PreviewNetworkState.CONNECTING -> StatusTone.INFO
         PreviewNetworkState.ONLINE -> StatusTone.AVAILABLE
         PreviewNetworkState.DEGRADED -> StatusTone.CAUTION
+    }
+
+/** Label for the core's reported network state. */
+public fun coreNetworkStateLabel(
+    state: NetworkState?,
+    strings: NexusStrings,
+): String =
+    when (state) {
+        NetworkState.DISABLED -> strings.networkDisabled
+        NetworkState.STARTING -> strings.networkConnecting
+        NetworkState.ONLINE -> strings.networkOnline
+        NetworkState.DEGRADED -> strings.networkDegraded
+        NetworkState.UNAVAILABLE -> strings.networkUnavailable
+        NetworkState.STOPPING -> strings.networkStopping
+        NetworkState.UNKNOWN, null -> strings.networkUnknown
+    }
+
+/** Icon paired with the core's network state so colour is never the only signal. */
+public fun coreNetworkStateIcon(state: NetworkState?): ImageVector =
+    when (state) {
+        NetworkState.ONLINE -> NexusIcons.Check
+        NetworkState.STARTING -> NexusIcons.Refresh
+        NetworkState.DEGRADED -> NexusIcons.Warning
+        NetworkState.UNAVAILABLE -> NexusIcons.Error
+        NetworkState.STOPPING -> NexusIcons.Stop
+        NetworkState.UNKNOWN, null -> NexusIcons.More
+        NetworkState.DISABLED -> NexusIcons.Info
+    }
+
+/** Semantic tone for the core's network state. */
+public fun coreNetworkStateTone(state: NetworkState?): StatusTone =
+    when (state) {
+        NetworkState.ONLINE -> StatusTone.AVAILABLE
+        NetworkState.STARTING -> StatusTone.INFO
+        NetworkState.DEGRADED -> StatusTone.CAUTION
+        NetworkState.UNAVAILABLE -> StatusTone.NEGATIVE
+        NetworkState.DISABLED, NetworkState.STOPPING, NetworkState.UNKNOWN, null -> StatusTone.NEUTRAL
     }
 
 /** Label for the selected content-state preview. */

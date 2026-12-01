@@ -632,8 +632,11 @@ public interface NexusStrings {
     public val settingsBandwidthBody: String
     public val settingsNetwork: String
     public val settingsBootstrapPeers: String
-    public val settingsBootstrapValue: String
+    public val settingsBootstrapValue: (Int) -> String
     public val settingsBootstrapBody: String
+    public val settingsRelays: String
+    public val settingsRelayValue: (Int) -> String
+    public val settingsNetworkState: String
     public val settingsLanguage: String
     public val settingsLanguageValue: String
     public val settingsLanguageBody: String
@@ -732,6 +735,61 @@ public interface NexusStrings {
     public val networkErrorRelayReservation: String
     public val networkPreviewTitle: String
     public val networkPreviewBody: String
+    public val networkDisabled: String
+    public val networkUnavailable: String
+    public val networkStopping: String
+    public val networkUnknown: String
+    public val networkDisabledBody: String
+    public val networkUnavailableBody: String
+    public val networkStoppingBody: String
+    public val networkUnknownBody: String
+    public val networkDisabledTitle: String
+    public val networkDisabledNotice: String
+    public val networkCoreUnavailableTitle: String
+    public val networkCoreUnavailableBody: String
+    public val networkRefresh: String
+    public val networkRetry: String
+    public val networkReadFailed: String
+    public val networkCommandFailed: String
+    public val networkAddressRequired: String
+    public val networkPeerId: String
+    public val networkTransports: String
+    public val networkListenAddresses: String
+    public val networkConfirmedAddresses: String
+    public val networkObservedAddresses: String
+    public val networkConnectionCount: String
+    public val networkBootstrapConnected: String
+    public val networkBootstrapEmpty: String
+    public val networkBootstrapAddHint: String
+    public val networkRelayAddHint: String
+    public val networkAdd: String
+    public val networkRemove: String
+    public val networkPeersTitle: String
+    public val networkPeersBody: String
+    public val networkPeersEmpty: String
+    public val networkLoadMorePeers: String
+    public val networkPeerReconnect: String
+    public val networkPeerTotal: (Int) -> String
+    public val networkDhtTitle: String
+    public val networkDhtBody: String
+    public val networkDhtMode: String
+    public val networkDhtRoutingPeers: String
+    public val networkDhtBootstrapped: String
+    public val networkDialAttempts: String
+    public val networkDialFailures: String
+    public val networkRequestsServed: String
+    public val networkRequestsRejected: String
+    public val networkDirectUpgrades: String
+    public val networkRelayServerTitle: String
+    public val networkRelayServerBody: String
+    public val networkRelayServerReservations: String
+    public val networkRelayServerCircuits: String
+    public val networkLastPath: String
+    public val networkLastError: String
+    public val networkPeerConnectionCount: String
+    public val networkPeerLastSeen: String
+    public val networkPeerRtt: String
+    public val networkPeerProtocols: String
 }
 
 /** English catalogue. The flat list is intentionally one object so lookups stay cheap. */
@@ -743,8 +801,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val demoBadge: String = "DEMO DATA"
     override val demoBannerShort: String = "Prototype build — some screens use sample data"
     override val demoBannerBody: String =
-        "Identity, core lifecycle, library, publish, local Explore, search, downloads, and hosting state are real. " +
-            "Network status and profile still show sample data. Transfers and announcements stay " +
+        "Identity, core lifecycle, library, publish, local Explore, search, downloads, hosting, and " +
+            "network state are real. Profile still shows sample data. Transfers and announcements stay " +
             "disabled while networking is off."
     override val demoContent: String = "Demo content"
     override val sampleRecord: String = "Sample record"
@@ -831,8 +889,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val welcomeSecondary: String = "Preview the interface with sample data"
     override val welcomeSampleNoticeTitle: String = "Sample screens stay labelled"
     override val welcomeSampleNoticeBody: String =
-        "Your identity is real and stored on this device. Network status and profile screens " +
-            "still use sample data until later slices connect them to the core."
+        "Your identity is real and stored on this device, and the network status screen reads the " +
+            "core's real disabled state. The profile screen still uses sample data."
     override val welcomeValueLocalTitle: String = "Local-first"
     override val welcomeValueLocalBody: String =
         "Browse local records and saved downloads without waiting for a network."
@@ -1515,9 +1573,13 @@ public object EnglishNexusStrings : NexusStrings {
     override val settingsBandwidthBody: String = "Limits are placeholders in this preview."
     override val settingsNetwork: String = "Network"
     override val settingsBootstrapPeers: String = "Bootstrap peers"
-    override val settingsBootstrapValue: String = "3 demo entry points configured"
+    override val settingsBootstrapValue: (Int) -> String = { count -> "$count configured" }
     override val settingsBootstrapBody: String =
-        "Bootstrap peers are entry points, not identity or content authorities."
+        "Bootstrap peers are entry points, not identity or content authorities. Networking stays " +
+            "disabled in this build, so no entry point is contacted."
+    override val settingsRelays: String = "Community relays"
+    override val settingsRelayValue: (Int) -> String = { count -> "$count configured" }
+    override val settingsNetworkState: String = "Core state"
     override val settingsLanguage: String = "Language"
     override val settingsLanguageValue: String = "English (United States)"
     override val settingsLanguageBody: String = "Language selection is not active in this preview."
@@ -1637,6 +1699,71 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkPreviewTitle: String = "Demo network state"
     override val networkPreviewBody: String =
         "Switch the simulated global state. This does not change a real network or file availability."
+    override val networkDisabled: String = "Networking disabled"
+    override val networkUnavailable: String = "Unavailable"
+    override val networkStopping: String = "Stopping"
+    override val networkUnknown: String = "Unknown"
+    override val networkDisabledBody: String =
+        "The core is not running its networking layer. Nothing is listening, dialing, or transferring."
+    override val networkUnavailableBody: String = "No listener or usable path is available."
+    override val networkStoppingBody: String = "The core is shutting down its networking layer."
+    override val networkUnknownBody: String =
+        "The core reported a state this build does not understand."
+    override val networkDisabledTitle: String = "Networking is disabled in this build"
+    override val networkDisabledNotice: String =
+        "These values are the core's real disabled state. No listener is active, no bootstrap or relay " +
+            "is contacted, and no peer can connect or transfer."
+    override val networkCoreUnavailableTitle: String = "The core is not running"
+    override val networkCoreUnavailableBody: String =
+        "Network state cannot be read until the core starts."
+    override val networkRefresh: String = "Refresh"
+    override val networkRetry: String = "Retry"
+    override val networkReadFailed: String = "The core could not read its network state."
+    override val networkCommandFailed: String = "The core refused that network change."
+    override val networkAddressRequired: String = "Enter a multiaddr before adding an entry."
+    override val networkPeerId: String = "Peer ID"
+    override val networkTransports: String = "Transports"
+    override val networkListenAddresses: String = "Listening on"
+    override val networkConfirmedAddresses: String = "Confirmed addresses"
+    override val networkObservedAddresses: String = "Observed addresses"
+    override val networkConnectionCount: String = "Connections"
+    override val networkBootstrapConnected: String = "Connected entry points"
+    override val networkBootstrapEmpty: String = "No bootstrap entry is configured."
+    override val networkBootstrapAddHint: String =
+        "Add a multiaddr such as /ip4/203.0.113.10/udp/4001/quic-v1/p2p/12D3KooW..."
+    override val networkRelayAddHint: String =
+        "Add the relay's multiaddr. Each circuit is bounded by the relay's data and time limits."
+    override val networkAdd: String = "Add"
+    override val networkRemove: String = "Remove"
+    override val networkPeersTitle: String = "Observed peers"
+    override val networkPeersBody: String =
+        "Peers this process authenticated. The list is empty while networking is disabled."
+    override val networkPeersEmpty: String = "No peer has connected."
+    override val networkLoadMorePeers: String = "Load more peers"
+    override val networkPeerReconnect: String = "Reconnect"
+    override val networkPeerTotal: (Int) -> String = { count -> "$count observed" }
+    override val networkDhtTitle: String = "Discovery (DHT)"
+    override val networkDhtBody: String =
+        "Kademlia counters from this process. They describe observed routing state, not record availability."
+    override val networkDhtMode: String = "Mode"
+    override val networkDhtRoutingPeers: String = "Routing peers"
+    override val networkDhtBootstrapped: String = "Bootstrapped"
+    override val networkDialAttempts: String = "Dial attempts"
+    override val networkDialFailures: String = "Dial failures"
+    override val networkRequestsServed: String = "Checks served"
+    override val networkRequestsRejected: String = "Checks rejected"
+    override val networkDirectUpgrades: String = "Direct upgrades"
+    override val networkRelayServerTitle: String = "Relay server"
+    override val networkRelayServerBody: String =
+        "This node advertises relay service. Counters are bounded by the limits below."
+    override val networkRelayServerReservations: String = "Reservations served"
+    override val networkRelayServerCircuits: String = "Circuits served"
+    override val networkLastPath: String = "Last path"
+    override val networkLastError: String = "Last error"
+    override val networkPeerConnectionCount: String = "Connections"
+    override val networkPeerLastSeen: String = "Last seen"
+    override val networkPeerRtt: String = "Round trip"
+    override val networkPeerProtocols: String = "Protocols"
 }
 
 /** Composition-local string provider for future locale overrides. */

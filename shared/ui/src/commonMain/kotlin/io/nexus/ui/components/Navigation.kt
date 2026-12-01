@@ -28,7 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.nexus.presentation.PreviewNetworkState
+import io.nexus.core.api.NetworkState
 import io.nexus.presentation.navigation.AppDestination
 import io.nexus.ui.icons.NexusIcons
 import io.nexus.ui.resources.LocalNexusStrings
@@ -66,7 +66,7 @@ private fun primaryNavItems(): List<NexusNavItem> {
 @Composable
 public fun NexusSideRail(
     currentSection: AppDestination?,
-    network: PreviewNetworkState,
+    network: NetworkState?,
     onNavigate: (AppDestination) -> Unit,
     onProfile: () -> Unit,
     onNetwork: () -> Unit,
@@ -215,7 +215,7 @@ private fun SideRailAction(
 /** Compact top bar for phone-width layouts. */
 @Composable
 public fun NexusCompactTopBar(
-    network: PreviewNetworkState,
+    network: NetworkState?,
     canGoBack: Boolean,
     title: String?,
     onBack: () -> Unit,

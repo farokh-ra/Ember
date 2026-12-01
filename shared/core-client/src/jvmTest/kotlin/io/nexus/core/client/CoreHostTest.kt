@@ -17,6 +17,11 @@ import io.nexus.core.api.ImportReader
 import io.nexus.core.api.ImportResult
 import io.nexus.core.api.ImportSource
 import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.NatReachability
+import io.nexus.core.api.NetworkConnectivity
+import io.nexus.core.api.NetworkGateway
+import io.nexus.core.api.NetworkPeerState
+import io.nexus.core.api.NetworkState
 import io.nexus.core.api.PublicationAvailability
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublishRequest
@@ -368,7 +373,7 @@ class CoreHostTest {
 
     @Test
     fun exploreRejectsPagesLargerThanTheCoreAccepts() =
-        runBlocking {
+        runBlocking<Unit> {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val host =
                 CoreHost(
@@ -452,7 +457,7 @@ class CoreHostTest {
 
     @Test
     fun searchRejectsPagesLargerThanTheCoreAccepts() =
-        runBlocking {
+        runBlocking<Unit> {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val host =
                 CoreHost(
@@ -490,6 +495,109 @@ class CoreHostTest {
                 assertEquals(41L, result.opId)
                 assertEquals(SearchCancelOutcome.ALREADY_TERMINAL, result.outcome)
                 assertFalse(result.cancelled)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun networkStatusDecodesTopologyCountersAndDiagnosis() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+
+                val status = (host as NetworkGateway).status()
+
+                assertEquals(NetworkState.DISABLED, status.state)
+                assertEquals(NetworkConnectivity.DISABLED, status.connectivity)
+                assertEquals(0, status.peerCount)
+                assertEquals(1, status.bootstrapConfigured)
+                assertEquals("client", status.dht.mode)
+                assertEquals(NatReachability.PRIVATE, status.natStatus)
+                assertEquals(1, status.relay.configured)
+                assertEquals(2_048L, status.relay.dataLimitBytes)
+                assertNull(status.lastError)
+                assertEquals(CoreHost.NETWORK_STATUS_METHOD_ID, bridge.lastMethodId)
+
+                val diagnosis = (host as NetworkGateway).diagnose()
+
+                assertEquals(NetworkState.DISABLED, diagnosis.state)
+                assertEquals("Networking is disabled.", diagnosis.hint)
+                assertEquals(1, diagnosis.relaysConfigured)
+                assertEquals(CoreHost.NETWORK_CONNECTIVITY_METHOD_ID, bridge.lastMethodId)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun networkPeersAndSettingsRoundTripThroughTheGateway() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge = FakeBridge(events = listOf(coreStateEvent("ready")))
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            try {
+                host.start()
+                val gateway = host as NetworkGateway
+
+                val page = gateway.peers(limit = 64)
+
+                assertEquals(1, page.total)
+                assertNull(page.nextCursor)
+                val peer = page.peers.single()
+                assertEquals("peer-a", peer.peerId)
+                assertEquals(NetworkPeerState.CONNECTED, peer.state)
+                assertEquals("quic", peer.transport)
+                assertEquals(12L, peer.rttMillis)
+                assertEquals(listOf("/nexus/1"), peer.protocols)
+                assertEquals(CoreHost.NETWORK_PEERS_METHOD_ID, bridge.lastMethodId)
+                assertEquals(64L, (bridge.lastParams?.mapGet("limit") as? CborValue.Unsigned)?.value?.toLong())
+
+                assertEquals(listOf(NETWORK_BOOTSTRAP), gateway.bootstrap())
+                assertEquals(listOf(NETWORK_BOOTSTRAP), gateway.addBootstrap(NETWORK_BOOTSTRAP))
+                assertEquals(CoreHost.NETWORK_BOOTSTRAP_ADD_METHOD_ID, bridge.lastMethodId)
+                assertEquals(
+                    NETWORK_BOOTSTRAP,
+                    (bridge.lastParams?.mapGet("multiaddr") as? CborValue.Text)?.value,
+                )
+
+                assertEquals(listOf(NETWORK_RELAY), gateway.relays())
+                assertEquals(listOf(NETWORK_RELAY), gateway.removeRelay(NETWORK_RELAY))
+                assertEquals(CoreHost.NETWORK_RELAY_REMOVE_METHOD_ID, bridge.lastMethodId)
+
+                val operation = gateway.reconnect("peer-a")
+
+                assertEquals(51L, operation.opId)
+                assertTrue(operation.accepted)
+                assertEquals(CoreHost.NETWORK_RECONNECT_METHOD_ID, bridge.lastMethodId)
+            } finally {
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun networkPeerPagesRejectLimitsLargerThanTheCoreAccepts() =
+        runBlocking<Unit> {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val host =
+                CoreHost(
+                    bridgeFactory = { FakeBridge() },
+                    config = config,
+                    secretStore = FakeSecretStore(),
+                    scope = scope,
+                )
+            try {
+                assertFailsWith<IllegalArgumentException> {
+                    (host as NetworkGateway).peers(limit = CoreHost.MAX_NETWORK_PEER_LIMIT + 1)
+                }
             } finally {
                 host.close()
                 scope.cancel()
@@ -537,7 +645,7 @@ class CoreHostTest {
 
     @Test
     fun downloadListRejectsPagesLargerThanTheCoreAccepts() =
-        runBlocking {
+        runBlocking<Unit> {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val host =
                 CoreHost(
@@ -558,7 +666,7 @@ class CoreHostTest {
 
     @Test
     fun downloadCommandsReturnTypedResults() =
-        runBlocking {
+        runBlocking<Unit> {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val bridge =
                 FakeBridge(
@@ -714,7 +822,7 @@ class CoreHostTest {
 
     @Test
     fun replicaListRejectsPagesLargerThanTheCoreAccepts() =
-        runBlocking {
+        runBlocking<Unit> {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val host =
                 CoreHost(
@@ -770,7 +878,7 @@ class CoreHostTest {
 
     @Test
     fun replicaCommandsReturnTypedResults() =
-        runBlocking {
+        runBlocking<Unit> {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val bridge =
                 FakeBridge(
@@ -1172,6 +1280,9 @@ class CoreHostTest {
         private val explorePage: CborValue? = null,
         private val searchPage: CborValue? = null,
         private val searchCancelResponse: CborValue? = null,
+        private val networkStatusResponse: CborValue? = null,
+        private val networkDiagnosisResponse: CborValue? = null,
+        private val networkPeerPage: CborValue? = null,
         private val downloadPage: CborValue? = null,
         private val downloadCommandResponse: CborValue? = null,
         private val downloadCommandError: CborValue? = null,
@@ -1288,6 +1399,7 @@ class CoreHostTest {
         private fun resultFor(methodId: Int): CborValue =
             exploreResultFor(methodId)
                 ?: searchResultFor(methodId)
+                ?: networkResultFor(methodId)
                 ?: publicationResultFor(methodId)
                 ?: downloadResultFor(methodId)
                 ?: replicaResultFor(methodId)
@@ -1355,6 +1467,151 @@ class CoreHostTest {
                     null
                 }
             }
+
+        private fun networkResultFor(methodId: Int): CborValue? =
+            when (methodId) {
+                CoreHost.NETWORK_STATUS_METHOD_ID -> {
+                    networkStatusResponse ?: networkStatusValue()
+                }
+
+                CoreHost.NETWORK_CONNECTIVITY_METHOD_ID -> {
+                    networkDiagnosisResponse ?: networkDiagnosisValue()
+                }
+
+                CoreHost.NETWORK_PEERS_METHOD_ID -> {
+                    networkPeerPage
+                        ?: CborValue.textMap(
+                            "peers" to CborValue.Array(listOf(networkPeerValue())),
+                            "next_cursor" to CborValue.Null,
+                            "total" to CborValue.Unsigned(1u),
+                        )
+                }
+
+                CoreHost.NETWORK_BOOTSTRAP_LIST_METHOD_ID,
+                CoreHost.NETWORK_BOOTSTRAP_ADD_METHOD_ID,
+                CoreHost.NETWORK_BOOTSTRAP_REMOVE_METHOD_ID,
+                -> {
+                    CborValue.textMap("bootstrap" to CborValue.Array(listOf(CborValue.Text(NETWORK_BOOTSTRAP))))
+                }
+
+                CoreHost.NETWORK_RELAY_LIST_METHOD_ID,
+                CoreHost.NETWORK_RELAY_ADD_METHOD_ID,
+                CoreHost.NETWORK_RELAY_REMOVE_METHOD_ID,
+                -> {
+                    CborValue.textMap("relays" to CborValue.Array(listOf(CborValue.Text(NETWORK_RELAY))))
+                }
+
+                CoreHost.NETWORK_RECONNECT_METHOD_ID -> {
+                    CborValue.textMap(
+                        "op_id" to CborValue.Unsigned(51u),
+                        "accepted" to CborValue.Bool(true),
+                    )
+                }
+
+                else -> {
+                    null
+                }
+            }
+
+        private fun networkStatusValue(): CborValue =
+            CborValue.textMap(
+                "state" to CborValue.Text("disabled"),
+                "connectivity" to CborValue.Text("disabled"),
+                "peer_id" to CborValue.Text("peer-a"),
+                "transports" to CborValue.Array(listOf(CborValue.Text("quic"), CborValue.Text("tcp"))),
+                "listen_addresses" to CborValue.Array(listOf(CborValue.Text("/ip4/127.0.0.1/udp/4001/quic-v1"))),
+                "observed_addresses" to CborValue.Array(listOf(CborValue.Text("/ip4/198.51.100.7/udp/4001/quic-v1"))),
+                "confirmed_addresses" to CborValue.Array(emptyList()),
+                "peer_count" to CborValue.Unsigned(0u),
+                "connection_count" to CborValue.Unsigned(0u),
+                "bootstrap_configured" to CborValue.Unsigned(1u),
+                "bootstrap_connected" to CborValue.Unsigned(0u),
+                "dial_attempts" to CborValue.Unsigned(0u),
+                "dial_failures" to CborValue.Unsigned(0u),
+                "requests_served" to CborValue.Unsigned(4u),
+                "requests_rejected" to CborValue.Unsigned(1u),
+                "dht_mode" to CborValue.Text("client"),
+                "dht_routing_peers" to CborValue.Unsigned(0u),
+                "dht_bootstrapped" to CborValue.Bool(false),
+                "dht_queries_started" to CborValue.Unsigned(2u),
+                "dht_queries_failed" to CborValue.Unsigned(1u),
+                "dht_records_accepted" to CborValue.Unsigned(3u),
+                "dht_records_rejected" to CborValue.Unsigned(0u),
+                "dht_providers_accepted" to CborValue.Unsigned(1u),
+                "dht_providers_rejected" to CborValue.Unsigned(0u),
+                "dht_publish_successes" to CborValue.Unsigned(1u),
+                "dht_publish_failures" to CborValue.Unsigned(0u),
+                "nat_status" to CborValue.Text("private"),
+                "nat_public_address" to CborValue.Null,
+                "nat_probes" to CborValue.Unsigned(2u),
+                "relay_client_enabled" to CborValue.Bool(false),
+                "relay_fallback_enabled" to CborValue.Bool(false),
+                "relays_configured" to CborValue.Unsigned(1u),
+                "relays_connected" to CborValue.Unsigned(0u),
+                "relay_reservations" to CborValue.Unsigned(0u),
+                "relay_reservation_failures" to CborValue.Unsigned(0u),
+                "relay_circuits_established" to CborValue.Unsigned(0u),
+                "relay_data_limit_bytes" to CborValue.Unsigned(2_048u),
+                "relay_duration_limit_secs" to CborValue.Unsigned(60u),
+                "fallback_attempts" to CborValue.Unsigned(0u),
+                "fallback_successes" to CborValue.Unsigned(0u),
+                "direct_connections" to CborValue.Unsigned(0u),
+                "relayed_connections" to CborValue.Unsigned(0u),
+                "direct_upgrades" to CborValue.Unsigned(0u),
+                "hole_punch_failures" to CborValue.Unsigned(0u),
+                "relay_server_enabled" to CborValue.Bool(false),
+                "relay_server_reservations" to CborValue.Unsigned(0u),
+                "relay_server_circuits" to CborValue.Unsigned(0u),
+                "relay_server_circuits_accepted" to CborValue.Unsigned(0u),
+                "relay_server_circuits_closed" to CborValue.Unsigned(0u),
+                "relay_server_denied" to CborValue.Unsigned(0u),
+                "relay_server_max_circuit_bytes" to CborValue.Null,
+                "relay_server_max_circuit_duration_secs" to CborValue.Null,
+                "last_path" to CborValue.Null,
+                "last_error" to CborValue.Null,
+            )
+
+        private fun networkDiagnosisValue(): CborValue =
+            CborValue.textMap(
+                "state" to CborValue.Text("disabled"),
+                "connectivity" to CborValue.Text("disabled"),
+                "nat_status" to CborValue.Text("private"),
+                "nat_public_address" to CborValue.Null,
+                "relay_fallback_enabled" to CborValue.Bool(false),
+                "relays_configured" to CborValue.Unsigned(1u),
+                "relays_connected" to CborValue.Unsigned(0u),
+                "relay_reservations" to CborValue.Unsigned(0u),
+                "relay_reservation_failures" to CborValue.Unsigned(0u),
+                "relay_circuits_established" to CborValue.Unsigned(0u),
+                "relay_data_limit_bytes" to CborValue.Unsigned(2_048u),
+                "relay_duration_limit_secs" to CborValue.Unsigned(60u),
+                "direct_connections" to CborValue.Unsigned(0u),
+                "relayed_connections" to CborValue.Unsigned(0u),
+                "fallback_attempts" to CborValue.Unsigned(0u),
+                "fallback_successes" to CborValue.Unsigned(0u),
+                "direct_upgrades" to CborValue.Unsigned(0u),
+                "hole_punch_failures" to CborValue.Unsigned(0u),
+                "last_path" to CborValue.Null,
+                "last_error" to CborValue.Null,
+                "hint" to CborValue.Text("Networking is disabled."),
+            )
+
+        private fun networkPeerValue(): CborValue =
+            CborValue.textMap(
+                "peer_id" to CborValue.Text("peer-a"),
+                "state" to CborValue.Text("connected"),
+                "direction" to CborValue.Text("outbound"),
+                "transport" to CborValue.Text("quic"),
+                "remote_address" to CborValue.Text("203.0.113.10:4001"),
+                "last_seen_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "rtt_ms" to CborValue.Unsigned(12u),
+                "protocols" to CborValue.Array(listOf(CborValue.Text("/nexus/1"))),
+                "agent_version" to CborValue.Text("ember/test"),
+                "connections" to CborValue.Unsigned(1u),
+                "path" to CborValue.Text("direct"),
+                "relay_peer_id" to CborValue.Null,
+                "error" to CborValue.Null,
+            )
 
         private fun publicationResultFor(methodId: Int): CborValue? =
             when (methodId) {
@@ -1539,6 +1796,8 @@ class CoreHostTest {
             "21eb3e82000000000000000000000000000000000000000000000000000088ac7"
         private const val PUBLICATION_ID: String = "nx1pubtestpublication"
         private const val IDENTITY_ID: String = "nx1testidentity"
+        private const val NETWORK_BOOTSTRAP: String = "/ip4/203.0.113.10/udp/4001/quic-v1/p2p/peer-a"
+        private const val NETWORK_RELAY: String = "/ip4/203.0.113.20/udp/4001/quic-v1/p2p/relay-a"
         private const val PUBLISH_OP_ID: Long = 77L
         private const val UNPUBLISH_OP_ID: Long = 78L
         private const val DOWNLOAD_ID: String = "nx1download0000000000000000000001"

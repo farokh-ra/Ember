@@ -1,7 +1,7 @@
-# UI and Core Integration: Slices 0-7 Evidence
+# UI and Core Integration: Slices 0-8 Evidence
 
-**Status:** slices 0-7 complete; slices 8-9 not started
-**Branch:** `feat/24-search`, PR targets `main`
+**Status:** slices 0-8 complete; slice 9 not started
+**Branch:** `feat/25-network-status`, PR targets `main`
 **Last updated:** 2026-12-01
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
@@ -20,7 +20,7 @@ the Rust core: the screens rendered demo data and the shells never created a
 | 5 | Download start, pause, resume, cancel, and progress | Complete |
 | 6 | Hosting controls | Complete |
 | 7 | Search against real results | Complete |
-| 8 | Network status and settings from core state | Not started |
+| 8 | Network status and settings from core state | Complete |
 | 9 | Packaged end-to-end flow on Windows, then Android | Not started |
 
 ## 2. Slice 0: core lifecycle
@@ -314,7 +314,47 @@ Behaviour:
   expose a cancel control because local searches finish synchronously in this
   build; provider streaming is not surfaced yet.
 
-## 10. Verification
+## 10. Slice 8: network status and settings from core state
+
+| Change | Location |
+|---|---|
+| Typed network state, connectivity, NAT, peer, DHT, relay, relay-server, status, diagnosis, peer-page, operation, and gateway contract | `shared/core-api/.../Network.kt` |
+| Core-host `network.status` (0x0601), `network.peers` (0x0602), bootstrap list/add/remove (0x0603-0x0605), `network.reconnect` (0x0606), relay list/add/remove (0x060A-0x060C), and `network.connectivity` (0x060D) with bounded params and CBOR decoders | `shared/core-client/.../CoreHost.kt` |
+| Network snapshot, peer paging, bootstrap/relay commands, reconnect, loading, and error state | `shared/ui/.../NexusAppController.kt` |
+| Real Network screen with node state, path, peers, entry points, DHT, relay client, and relay-server counters | `shared/ui/.../screens/NetworkStatusScreen.kt` |
+| Core state, bootstrap count, and relay count in the Settings network section | `shared/ui/.../screens/SettingsScreen.kt` |
+| Network route wired to controller state, core-ready availability, and a core-ready refresh | `shared/ui/.../NexusApp.kt` |
+| Shared network pill and labels now read the core's `NetworkState` instead of the preview state | `shared/ui/.../components/Status.kt`, `components/StateLabels.kt`, `components/Navigation.kt` |
+| Real network copy and corrected global demo banner | `shared/ui/.../resources/NexusStrings.kt` |
+| Both shells pass the network gateway | `apps/desktopApp/.../Main.kt`, `apps/androidApp/.../MainActivity.kt` |
+
+Behaviour:
+
+- The screen reads `network.status` and `network.connectivity` from the core,
+  then lists peers, bootstrap entries, and relays. Nothing on the screen is
+  simulated; the previous demo state switch is gone.
+- Both shells still build the core with `networkEnabled = false`, so the
+  reachable state is the core's own `disabled` status. The screen states this in
+  a banner and the summary reports no listener, no peer, and no transfer.
+- The global network pill and the Settings network section read the same core
+  status, so the chrome cannot disagree with the screen.
+- Peers are requested 64 at a time and the controller follows the opaque cursor
+  to at most 512 rows. Reconnect is offered per peer and for the node, but the
+  core refuses both while disabled; the controller reports a refusal instead of
+  implying a connection.
+- Bootstrap and relay entries can be added and removed because the core stores
+  them even while networking is disabled. The core validates the multiaddr
+  length and shape; the controller only rejects a blank field before the call.
+- DHT, relay client, and relay-server sections are counters and negotiated
+  limits the core reports. A relay data or time limit is shown as "not reported"
+  when the relay advertises none.
+- `network.state` and `network.peer_event` events exist in the core, but this
+  slice does not subscribe to them. The screen refreshes on demand and after the
+  core becomes ready; live event streaming is not surfaced yet.
+- Bandwidth limits and the storage quota stay as clearly labelled demo values;
+  they are not part of the core contract surface yet.
+
+## 11. Verification
 
 Local gate on 2026-12-01:
 
@@ -327,11 +367,17 @@ Local gate on 2026-12-01:
 | `spotlessCheck` and `detekt` | Passed |
 | `:apps:androidApp:assembleDebug` | Passed |
 | `:apps:desktopApp:createDistributable` | Passed |
-| New Rust tests | No core changes in this slice; the search RPCs keep their existing core coverage |
-| Kotlin JVM tests | 154 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
-| New Kotlin tests | `CoreHostTest` 31 tests (2 Search); `NexusAppControllerTest` 50 tests (4 Search) |
+| New Rust tests | No core changes in this slice; the network RPCs keep their existing core coverage |
+| Kotlin JVM tests | 168 passed, 0 failed across `model`, `core-api`, `core-client`, `presentation`, and `ui` |
+| New Kotlin tests | `CoreHostTest` 40 tests (3 Network); `NexusAppControllerTest` 53 tests (3 Network); `StateLabelsTest` 7 tests (2 core network state) |
 | CycloneDX SBOM | 1,176 components (399 Rust, 777 Maven) |
 | Repository hygiene | Passed (403 files scanned) |
+
+Seven `CoreHostTest` methods were expression-bodied and ended in a non-`Unit`
+value (`assertFailsWith` and `assertIs`), so JUnit discovered none of them. They
+now declare `runBlocking<Unit>` and run: `CoreHostTest` went from 33 discovered
+tests to 40 with no behaviour change. The declaration and result counts now
+match in every shared module.
 
 A separate concurrent `cargo test --workspace` run failed one timing-sensitive
 `nexus-ffi` C-ABI event-ordering test once. The same test passed in isolation
@@ -354,7 +400,7 @@ x64 and Android arm64/x86_64 without an `avx512` backend `cfg` or
 in `deny.toml` and `.cargo/audit.toml` records that reasoning and should be
 removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
 
-## 11. Not verified
+## 12. Not verified
 
 - No packaged desktop or Android run created a real identity in this slice. The
   DPAPI and Android Keystore paths compile but were not exercised at runtime.
@@ -381,7 +427,23 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   boundaries, and non-ASCII file names were not exercised through the UI.
 - Publishing a file, then unpublishing it, then re-importing the same bytes was
   not run end to end on a packaged build.
-- Network status still uses sample data and remains labelled as a sample.
+- Network status reads real core state, but no packaged desktop or Android run
+  opened the screen against a running core. The RPCs, decoding, controller, and
+  screen wiring are covered by tests only.
+- No peer, bootstrap connection, relay reservation, relay circuit, or reconnect
+  was observed against a running core. Both shells keep networking disabled, so
+  the only reachable status is `disabled` with no peer and no transfer.
+- Live `network.state` and `network.peer_event` streaming is not surfaced, so
+  state changes and peer churn were never rendered without a manual refresh.
+- Adding and removing bootstrap or relay entries was exercised by fakes and core
+  tests, not against a packaged core; persistence across restart was not checked.
+- DHT queries, NAT probing, hole punching, direct upgrades, and relay fallback
+  never ran, because discovery and transfer stay off.
+- Large peer lists near the 512-row controller cap, stale cursors while a peer
+  disconnects, and a core that changes its peer count mid-listing were not
+  exercised.
+- Bandwidth limits and the storage quota remain labelled demo values; they are
+  not connected to the core and were not treated as real settings.
 - Hosting reads real core replica rows, but no packaged desktop or Android run
   opened the screen against a running core. The RPC, decoding, controller, and
   screen wiring are covered by tests only.
@@ -435,10 +497,10 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   build settings. No owner or security review has approved it, and no
   AVX-512-capable runtime was tested.
 
-## 12. Next slice
+## 13. Next slice
 
-Slice 8 replaces the remaining sample network status with real core network
-state and wires the related settings. Search now reads the core's local index,
-but it stays local-only: networking is disabled in both shells, so no provider
-contributes rows and no profile page exists yet. Slice 9 is the packaged
-end-to-end flow on Windows, then Android.
+Slice 8 replaced the sample network status with real core network state and
+wired the related settings. Networking is still disabled in both shells, so the
+screen shows the core's disabled status and no peer can connect or transfer.
+The profile screen and the bandwidth and storage-quota settings remain sample
+data. Slice 9 is the packaged end-to-end flow on Windows, then Android.
