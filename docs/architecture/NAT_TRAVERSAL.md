@@ -142,8 +142,10 @@ failures, and a short troubleshooting hint. The hint distinguishes:
 - connected relays with no active reservation;
 - a ready relay path with no connected peer.
 
-The demo Network status screen mirrors these states and is labelled simulated;
-it is not wired to the core.
+The Network status screen shows these states from the core's own
+`network.connectivity` classification and hint. Networking stays disabled in
+both packaged shells, so the reachable state is the core's `disabled`
+classification and no relay or peer path is exercised at runtime.
 
 ## 7. Relay server bounds
 

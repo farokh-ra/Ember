@@ -27,6 +27,10 @@ import io.nexus.core.api.ImportSource
 import io.nexus.core.api.LibraryGateway
 import io.nexus.core.api.LocalImport
 import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.NetworkDiagnosis
+import io.nexus.core.api.NetworkGateway
+import io.nexus.core.api.NetworkPeer
+import io.nexus.core.api.NetworkStatus
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublicationGateway
 import io.nexus.core.api.PublishRequest
@@ -75,6 +79,7 @@ public class NexusAppController(
     private val publicationGateway: PublicationGateway? = null,
     private val exploreGateway: ExploreGateway? = null,
     private val searchGateway: SearchGateway? = null,
+    private val networkGateway: NetworkGateway? = null,
     private val downloadGateway: DownloadGateway? = null,
     private val replicaGateway: ReplicaGateway? = null,
 ) {
@@ -231,6 +236,52 @@ public class NexusAppController(
 
     private var searchNextCursor: String? = null
     private var searchRequest: Int = 0
+
+    /** Last aggregate network status, or null before the first read. */
+    public var networkStatus: NetworkStatus? by mutableStateOf(null)
+        private set
+
+    /** Last compact connectivity diagnosis, or null before the first read. */
+    public var networkDiagnosis: NetworkDiagnosis? by mutableStateOf(null)
+        private set
+
+    /** Observed peers for the current page set. */
+    public var networkPeers: List<NetworkPeer> by mutableStateOf(emptyList())
+        private set
+
+    /** Number of peers the core reported for the last peers read. */
+    public var networkPeerTotal: Int by mutableStateOf(0)
+        private set
+
+    /** Configured bootstrap entries reported by the core. */
+    public var networkBootstrap: List<String> by mutableStateOf(emptyList())
+        private set
+
+    /** Configured community relays reported by the core. */
+    public var networkRelays: List<String> by mutableStateOf(emptyList())
+        private set
+
+    /** True while the network snapshot is being read. */
+    public var networkLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** True once a network snapshot attempt finished, successfully or not. */
+    public var networkLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last network read or command failed. */
+    public var networkError: String? by mutableStateOf(null)
+        private set
+
+    /** True while a network settings command is in flight. */
+    public var networkCommandBusy: Boolean by mutableStateOf(false)
+        private set
+
+    /** True when the core reported another peer page. */
+    public var networkHasMorePeers: Boolean by mutableStateOf(false)
+        private set
+
+    private var networkPeerCursor: String? = null
 
     /** Stored download rows reported by the core. */
     public var downloads: List<DownloadRecord> by mutableStateOf(emptyList())
@@ -736,6 +787,163 @@ public class NexusAppController(
             if (request == searchRequest) {
                 searchLoading = false
             }
+        }
+    }
+
+    /**
+     * Reads the core's network snapshot and its configured entries.
+     *
+     * This is a read-only refresh. Both shells keep networking disabled, so the
+     * core reports a disabled state, no peer can be observed, and a reconnect
+     * request is refused. No value here implies that a transfer can start.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun refreshNetwork() {
+        val gateway = networkGateway
+        if (gateway == null) {
+            networkError = "core_unavailable"
+            networkLoaded = true
+            return
+        }
+        if (networkLoading) {
+            return
+        }
+        networkLoading = true
+        networkError = null
+        try {
+            networkStatus = gateway.status()
+            networkDiagnosis = gateway.diagnose()
+            networkBootstrap = gateway.bootstrap()
+            networkRelays = gateway.relays()
+            readNetworkPeers(gateway, reset = true)
+            networkLoaded = true
+        } catch (_: Exception) {
+            networkError = "network_unavailable"
+            networkLoaded = true
+        } finally {
+            networkLoading = false
+        }
+    }
+
+    /** Reads the next peer page when the core reported one. */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun loadMoreNetworkPeers() {
+        val gateway = networkGateway
+        if (gateway == null || !networkHasMorePeers || networkLoading) {
+            return
+        }
+        networkLoading = true
+        networkError = null
+        try {
+            readNetworkPeers(gateway, reset = false)
+        } catch (_: Exception) {
+            networkError = "network_unavailable"
+        } finally {
+            networkLoading = false
+        }
+    }
+
+    private suspend fun readNetworkPeers(
+        gateway: NetworkGateway,
+        reset: Boolean,
+    ) {
+        if (reset) {
+            networkPeerCursor = null
+            networkPeers = emptyList()
+            networkHasMorePeers = false
+        }
+        val page = gateway.peers(cursor = networkPeerCursor, limit = NETWORK_PAGE_SIZE)
+        val collected = if (reset) page.peers else networkPeers + page.peers
+        networkPeers = collected.take(NETWORK_MAX_PEERS)
+        networkPeerTotal = page.total
+        networkPeerCursor = page.nextCursor
+        networkHasMorePeers = page.nextCursor != null && networkPeers.size < NETWORK_MAX_PEERS
+    }
+
+    /** Adds one bootstrap entry and returns true when the core accepted it. */
+    public suspend fun addBootstrapNode(multiaddr: String): Boolean =
+        updateNetworkList(
+            multiaddr = multiaddr,
+            command = { gateway, address -> gateway.addBootstrap(address) },
+            apply = { updated -> networkBootstrap = updated },
+        )
+
+    /** Removes one bootstrap entry and returns true when the core accepted it. */
+    public suspend fun removeBootstrapNode(multiaddr: String): Boolean =
+        updateNetworkList(
+            multiaddr = multiaddr,
+            command = { gateway, address -> gateway.removeBootstrap(address) },
+            apply = { updated -> networkBootstrap = updated },
+        )
+
+    /** Adds one community relay and returns true when the core accepted it. */
+    public suspend fun addRelay(multiaddr: String): Boolean =
+        updateNetworkList(
+            multiaddr = multiaddr,
+            command = { gateway, address -> gateway.addRelay(address) },
+            apply = { updated -> networkRelays = updated },
+        )
+
+    /** Removes one community relay and returns true when the core accepted it. */
+    public suspend fun removeRelay(multiaddr: String): Boolean =
+        updateNetworkList(
+            multiaddr = multiaddr,
+            command = { gateway, address -> gateway.removeRelay(address) },
+            apply = { updated -> networkRelays = updated },
+        )
+
+    /**
+     * Asks the core to redial one peer, or every configured peer when null.
+     *
+     * The request is asynchronous. With networking disabled the core refuses it
+     * and this returns false; no connection is attempted or implied.
+     */
+    public suspend fun reconnectNetworkPeer(peerId: String? = null): Boolean {
+        val gateway = networkGateway
+        if (gateway == null) {
+            networkError = "core_unavailable"
+            return false
+        }
+        networkCommandBusy = true
+        networkError = null
+        return try {
+            gateway.reconnect(peerId)
+            true
+        } catch (_: Exception) {
+            networkError = "network_command_failed"
+            false
+        } finally {
+            networkCommandBusy = false
+        }
+    }
+
+    /** Clears a displayed network error after the user acknowledges it. */
+    public fun clearNetworkError() {
+        networkError = null
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun updateNetworkList(
+        multiaddr: String,
+        command: suspend (NetworkGateway, String) -> List<String>,
+        apply: (List<String>) -> Unit,
+    ): Boolean {
+        val gateway = networkGateway
+        val address = multiaddr.trim()
+        if (gateway == null || address.isEmpty()) {
+            networkError = if (gateway == null) "core_unavailable" else "network_address_required"
+            return false
+        }
+        networkCommandBusy = true
+        networkError = null
+        return try {
+            apply(command(gateway, address))
+            true
+        } catch (_: Exception) {
+            networkError = "network_command_failed"
+            false
+        } finally {
+            networkCommandBusy = false
         }
     }
 
@@ -1396,6 +1604,8 @@ public class NexusAppController(
         const val EXPLORE_MAX_ITEMS: Int = 500
         const val SEARCH_PAGE_SIZE: Int = 20
         const val SEARCH_MAX_ITEMS: Int = 500
+        const val NETWORK_PAGE_SIZE: Int = 64
+        const val NETWORK_MAX_PEERS: Int = 512
         const val DOWNLOADS_PAGE_SIZE: Int = 50
         const val DOWNLOADS_MAX_ITEMS: Int = 500
         const val REPLICAS_PAGE_SIZE: Int = 50

@@ -1,5 +1,6 @@
 package io.nexus.ui.components
 
+import io.nexus.core.api.NetworkState
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
 import io.nexus.ui.resources.EnglishNexusStrings
@@ -31,6 +32,27 @@ class StateLabelsTest {
         assertEquals(StatusTone.INFO, networkStateTone(PreviewNetworkState.CONNECTING))
         assertEquals(StatusTone.AVAILABLE, networkStateTone(PreviewNetworkState.ONLINE))
         assertEquals(StatusTone.CAUTION, networkStateTone(PreviewNetworkState.DEGRADED))
+    }
+
+    @Test
+    fun everyCoreNetworkStateHasADistinctTextLabelAndIcon() {
+        val labels = NetworkState.entries.map { coreNetworkStateLabel(it, strings) }
+        val icons = NetworkState.entries.map { coreNetworkStateIcon(it).name }
+
+        assertEquals(NetworkState.entries.size, labels.toSet().size)
+        assertEquals(NetworkState.entries.size, icons.toSet().size)
+        assertTrue(labels.all(String::isNotBlank))
+        assertEquals(strings.networkUnknown, coreNetworkStateLabel(null, strings))
+    }
+
+    @Test
+    fun coreNetworkTonesMatchProductMeaning() {
+        assertEquals(StatusTone.AVAILABLE, coreNetworkStateTone(NetworkState.ONLINE))
+        assertEquals(StatusTone.INFO, coreNetworkStateTone(NetworkState.STARTING))
+        assertEquals(StatusTone.CAUTION, coreNetworkStateTone(NetworkState.DEGRADED))
+        assertEquals(StatusTone.NEGATIVE, coreNetworkStateTone(NetworkState.UNAVAILABLE))
+        assertEquals(StatusTone.NEUTRAL, coreNetworkStateTone(NetworkState.DISABLED))
+        assertEquals(StatusTone.NEUTRAL, coreNetworkStateTone(null))
     }
 
     @Test
