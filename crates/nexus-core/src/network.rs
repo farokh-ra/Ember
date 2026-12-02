@@ -415,6 +415,9 @@ fn connectivity_hint(status: &NetworkStatus) -> &'static str {
         "relay" => "Traffic uses a community relay. Each circuit is bounded by the relay's data and time limits.",
         "connecting" => "The node is still looking for a path.",
         "disabled" => "Networking is disabled; enable it in settings.",
+        _ if status.relays_configured == 0 && status.bootstrap_configured == 0 => {
+            "This node is listening but no bootstrap peer or relay is configured. Add one to find peers."
+        }
         _ if status.relays_configured == 0 => {
             "No direct path is available and no community relay is configured. Add a relay or check the peer address."
         }

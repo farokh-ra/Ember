@@ -142,8 +142,9 @@ public sealed interface UnpublishResult {
  * The local publication surface the UI can use without seeing native handles.
  *
  * Publishing signs a record that binds this identity to bytes already in the
- * managed store. Networking stays disabled in this build, so a published record
- * is stored and served only on this device; nothing reaches a peer yet.
+ * managed store. The record is stored locally and announced to the network only
+ * while a peer is connected; without one it stays local until it is published
+ * again.
  */
 public interface PublicationGateway {
     /** Reads one page of locally owned publications, ordered by publication ID. */

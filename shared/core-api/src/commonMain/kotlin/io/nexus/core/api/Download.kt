@@ -204,9 +204,8 @@ public sealed interface DownloadEvent {
  * The download surface the UI can use without seeing native handles.
  *
  * `start` and `resume` require a running network and at least one connected
- * source peer. Both shells keep networking disabled in this build, so a
- * command can be accepted by this interface and still fail in the core with
- * `network_unavailable`.
+ * source peer. Without one, a command can be accepted by this interface and
+ * still fail in the core with `network_unavailable`.
  */
 public interface DownloadGateway {
     /** Download events pushed by the core. */

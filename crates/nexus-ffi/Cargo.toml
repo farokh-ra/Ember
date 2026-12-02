@@ -17,6 +17,9 @@ jni = "0.21"
 nexus-core.workspace = true
 nexus-identity.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1.1"
+
 [dev-dependencies]
 nexus-crypto.workspace = true
 nexus-store.workspace = true
