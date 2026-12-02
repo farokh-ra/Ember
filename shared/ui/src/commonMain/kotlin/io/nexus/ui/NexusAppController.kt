@@ -28,6 +28,7 @@ import io.nexus.core.api.LibraryGateway
 import io.nexus.core.api.LocalImport
 import io.nexus.core.api.LocalPublication
 import io.nexus.core.api.NetworkDiagnosis
+import io.nexus.core.api.NetworkEvent
 import io.nexus.core.api.NetworkGateway
 import io.nexus.core.api.NetworkPeer
 import io.nexus.core.api.NetworkStatus
@@ -355,6 +356,10 @@ public class NexusAppController(
     public val replicaEvents: Flow<ReplicaEvent> =
         replicaGateway?.replicaEvents ?: emptyFlow()
 
+    /** Network state and peer events pushed by the core. */
+    public val networkEvents: Flow<NetworkEvent> =
+        networkGateway?.networkEvents ?: emptyFlow()
+
     /** Imported file chosen on the publish screen, or null. */
     public var publishSelection: LocalImport? by mutableStateOf(null)
         private set
@@ -672,8 +677,8 @@ public class NexusAppController(
      * Runs one verified search for [query].
      *
      * The core validates and tokenizes the text; an empty query clears the
-     * results instead of reaching the core. Every returned row comes from the
-     * verified local index while networking is disabled.
+     * results instead of reaching the core. Every returned row starts from the
+     * verified local index; provider rows are not streamed into this state yet.
      */
     public suspend fun search(query: String) {
         val trimmed = query.trim()
@@ -793,9 +798,8 @@ public class NexusAppController(
     /**
      * Reads the core's network snapshot and its configured entries.
      *
-     * This is a read-only refresh. Both shells keep networking disabled, so the
-     * core reports a disabled state, no peer can be observed, and a reconnect
-     * request is refused. No value here implies that a transfer can start.
+     * This is a read-only refresh. Counters and states are the core's own
+     * observations; no value here implies that a transfer will succeed.
      */
     @Suppress("TooGenericExceptionCaught")
     public suspend fun refreshNetwork() {
@@ -836,6 +840,48 @@ public class NexusAppController(
         networkError = null
         try {
             readNetworkPeers(gateway, reset = false)
+        } catch (_: Exception) {
+            networkError = "network_unavailable"
+        } finally {
+            networkLoading = false
+        }
+    }
+
+    /**
+     * Applies a pushed state change without waiting for a full refresh.
+     *
+     * The event carries the state snapshot only; the remaining counters are
+     * refreshed by the next [refreshNetwork].
+     */
+    public fun applyNetworkState(event: NetworkEvent.StateChanged) {
+        val current = networkStatus ?: return
+        networkStatus =
+            current.copy(
+                state = event.state,
+                peerCount = event.peerCount,
+                transports = event.transports.ifEmpty { current.transports },
+            )
+        networkDiagnosis = networkDiagnosis?.copy(state = event.state)
+    }
+
+    /**
+     * Re-reads status and the first peer page after the core reported a peer
+     * connection change.
+     *
+     * The event is only a hint: the core owns the peer table, so the UI never
+     * rebuilds rows from individual events.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun refreshNetworkAfterPeerEvent() {
+        val gateway = networkGateway ?: return
+        if (networkLoading) {
+            return
+        }
+        networkLoading = true
+        try {
+            networkStatus = gateway.status()
+            networkDiagnosis = gateway.diagnose()
+            readNetworkPeers(gateway, reset = true)
         } catch (_: Exception) {
             networkError = "network_unavailable"
         } finally {
@@ -895,8 +941,9 @@ public class NexusAppController(
     /**
      * Asks the core to redial one peer, or every configured peer when null.
      *
-     * The request is asynchronous. With networking disabled the core refuses it
-     * and this returns false; no connection is attempted or implied.
+     * The request is asynchronous. When the core is not running its networking
+     * layer it refuses the request and this returns false; no connection is
+     * attempted or implied.
      */
     public suspend fun reconnectNetworkPeer(peerId: String? = null): Boolean {
         val gateway = networkGateway
@@ -986,8 +1033,8 @@ public class NexusAppController(
     /**
      * Starts a transfer from a publication or content ID and known peers.
      *
-     * The core needs a running network and a connected source; with networking
-     * disabled it returns `network_unavailable` and creates no row.
+     * The core needs a running network and a connected source; without one it
+     * returns `network_unavailable` and creates no row.
      */
     public suspend fun startDownload(
         publicationId: String? = null,
@@ -1442,8 +1489,8 @@ public class NexusAppController(
     /**
      * Signs and stores the selected file, then refreshes both local lists.
      *
-     * With networking disabled the record is stored and served only on this
-     * device; nothing is announced or sent to a peer.
+     * Without a connected peer the record is stored and served only on this
+     * device; nothing is announced until a peer connects and you publish again.
      */
     public suspend fun publishSelected(
         displayName: String,

@@ -36,6 +36,7 @@ import io.nexus.core.api.NatReachability
 import io.nexus.core.api.NetworkConnectivity
 import io.nexus.core.api.NetworkDht
 import io.nexus.core.api.NetworkDiagnosis
+import io.nexus.core.api.NetworkEvent
 import io.nexus.core.api.NetworkGateway
 import io.nexus.core.api.NetworkOperation
 import io.nexus.core.api.NetworkPeer
@@ -662,6 +663,56 @@ class NexusAppControllerTest {
         }
 
     @Test
+    fun aPushedNetworkStateUpdatesTheLoadedSnapshot() =
+        runBlocking {
+            val gateway = FakeNetworkGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), networkGateway = gateway)
+            controller.refreshNetwork()
+
+            controller.applyNetworkState(
+                NetworkEvent.StateChanged(
+                    state = NetworkState.ONLINE,
+                    peerCount = 2,
+                    transports = listOf("quic"),
+                    reason = null,
+                ),
+            )
+
+            assertEquals(NetworkState.ONLINE, controller.networkStatus?.state)
+            assertEquals(2, controller.networkStatus?.peerCount)
+            assertEquals(listOf("quic"), controller.networkStatus?.transports)
+            assertEquals(NetworkState.ONLINE, controller.networkDiagnosis?.state)
+        }
+
+    @Test
+    fun aPeerEventRefreshesStatusAndTheFirstPeerPage() =
+        runBlocking {
+            val gateway = FakeNetworkGateway()
+            val controller = NexusAppController(InMemoryThemeStore(), networkGateway = gateway)
+            controller.refreshNetwork()
+            val calls = gateway.statusCalls
+
+            controller.refreshNetworkAfterPeerEvent()
+
+            assertEquals(calls + 1, gateway.statusCalls)
+            assertEquals(1, controller.networkPeers.size)
+            assertFalse(controller.networkLoading)
+            assertNull(controller.networkError)
+        }
+
+    @Test
+    fun aPushedStateIsIgnoredBeforeTheFirstSnapshot() =
+        runBlocking {
+            val controller = NexusAppController(InMemoryThemeStore(), networkGateway = FakeNetworkGateway())
+
+            controller.applyNetworkState(
+                NetworkEvent.StateChanged(NetworkState.ONLINE, 1, listOf("quic"), null),
+            )
+
+            assertNull(controller.networkStatus)
+        }
+
+    @Test
     fun publishingWithoutASelectionFails() =
         runBlocking {
             val gateway = FakePublicationGateway()
@@ -1207,6 +1258,8 @@ class NexusAppControllerTest {
     ) : NetworkGateway {
         private val bootstrap = mutableListOf(BOOTSTRAP_ADDRESS)
         private val relays = mutableListOf(RELAY_ADDRESS)
+
+        override val networkEvents: Flow<NetworkEvent> = emptyFlow()
 
         var statusCalls: Int = 0
             private set

@@ -101,9 +101,9 @@ public data class ExplorePage(
 /**
  * The local Explore surface the UI can use without seeing native handles.
  *
- * Explore is local-only in this build: the core reads its verified index and
- * never contacts a provider, because networking stays disabled. Remote records
- * cannot appear here.
+ * Explore is local-only: the core reads its verified index and never contacts
+ * a provider. Remote records cannot appear here, and a provider search is a
+ * separate surface.
  */
 public interface ExploreGateway {
     /** Runs one Explore query against the local verified index. */

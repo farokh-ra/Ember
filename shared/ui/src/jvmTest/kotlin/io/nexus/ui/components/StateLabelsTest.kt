@@ -43,13 +43,14 @@ class StateLabelsTest {
         assertEquals(NetworkState.entries.size, icons.toSet().size)
         assertTrue(labels.all(String::isNotBlank))
         assertEquals(strings.networkUnknown, coreNetworkStateLabel(null, strings))
+        assertEquals(strings.networkListening, coreNetworkStateLabel(NetworkState.DEGRADED, strings))
     }
 
     @Test
     fun coreNetworkTonesMatchProductMeaning() {
         assertEquals(StatusTone.AVAILABLE, coreNetworkStateTone(NetworkState.ONLINE))
         assertEquals(StatusTone.INFO, coreNetworkStateTone(NetworkState.STARTING))
-        assertEquals(StatusTone.CAUTION, coreNetworkStateTone(NetworkState.DEGRADED))
+        assertEquals(StatusTone.NEUTRAL, coreNetworkStateTone(NetworkState.DEGRADED))
         assertEquals(StatusTone.NEGATIVE, coreNetworkStateTone(NetworkState.UNAVAILABLE))
         assertEquals(StatusTone.NEUTRAL, coreNetworkStateTone(NetworkState.DISABLED))
         assertEquals(StatusTone.NEUTRAL, coreNetworkStateTone(null))

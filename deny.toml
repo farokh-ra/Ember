@@ -4,15 +4,7 @@ yanked = "deny"
 # `paste` is unmaintained, not vulnerable. It enters the graph only through
 # if-watch -> netlink on Linux and has no safe upgrade upstream yet. Remove
 # this exception when the libp2p/if-watch line drops it.
-#
-# RUSTSEC-2026-0620 affects only the AVX-512 backend of curve25519-dalek. The
-# remaining 4.1.3 copy enters through libp2p 0.57.1 -> libp2p-noise 0.47 ->
-# snow 0.10, which pins the 4.x line; every published libp2p and snow release
-# still does. This workspace builds with stable Rust for Windows x64 and
-# Android arm64/x86_64 without an avx512 backend cfg or target-cpu=native, so
-# that backend cannot be selected. Remove this exception once libp2p-noise
-# moves to curve25519-dalek >= 5.1.0.
-ignore = ["RUSTSEC-2024-0436", "RUSTSEC-2026-0620"]
+ignore = ["RUSTSEC-2024-0436"]
 
 [licenses]
 version = 2

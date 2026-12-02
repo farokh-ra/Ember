@@ -376,7 +376,7 @@ fn connectivity_reports_disabled_and_idle_states_with_a_hint() {
     wait_for_ready(&idle);
     let report = connectivity(&idle);
     assert_eq!(text_field(&report, "connectivity"), "no_peers");
-    assert!(text_field(&report, "hint").contains("no community relay"));
+    assert!(text_field(&report, "hint").contains("no bootstrap peer"));
     assert_eq!(unsigned_field(&report, "relays_configured"), 0);
     assert!(matches!(map_get(&report, "nat_status"), Some(Value::Text(_))));
     idle.stop().expect("stop idle engine");
