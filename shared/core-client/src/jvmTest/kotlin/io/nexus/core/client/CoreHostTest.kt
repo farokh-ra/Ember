@@ -19,6 +19,7 @@ import io.nexus.core.api.ImportSource
 import io.nexus.core.api.LocalPublication
 import io.nexus.core.api.NatReachability
 import io.nexus.core.api.NetworkConnectivity
+import io.nexus.core.api.NetworkEvent
 import io.nexus.core.api.NetworkGateway
 import io.nexus.core.api.NetworkPeerState
 import io.nexus.core.api.NetworkState
@@ -979,6 +980,48 @@ class CoreHostTest {
         }
 
     @Test
+    fun networkStateAndPeerEventsAreCollected() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events =
+                        listOf(
+                            coreStateEvent("ready"),
+                            networkStateEvent(),
+                            networkPeerEvent(),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            val received = CompletableDeferred<List<NetworkEvent>>()
+            val collector =
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    received.complete(host.networkEvents.take(2).toList())
+                }
+            try {
+                host.start()
+
+                val events = withTimeout(5_000) { received.await() }
+                val state = assertIs<NetworkEvent.StateChanged>(events[0])
+                assertEquals(NetworkState.DEGRADED, state.state)
+                assertEquals(0, state.peerCount)
+                assertEquals(listOf("quic", "tcp"), state.transports)
+                assertEquals("no_peers", state.reason)
+                val peer = assertIs<NetworkEvent.PeerEvent>(events[1])
+                assertEquals(NETWORK_PEER_ID, peer.peerId)
+                assertEquals("connected", peer.event)
+                assertEquals("outbound", peer.direction)
+                assertEquals("tcp", peer.transport)
+                assertNull(peer.relayPeerId)
+            } finally {
+                collector.cancel()
+                host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
     fun replicaRequestsWithoutACoreFailCleanly() =
         runBlocking {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -1802,6 +1845,7 @@ class CoreHostTest {
         private const val UNPUBLISH_OP_ID: Long = 78L
         private const val DOWNLOAD_ID: String = "nx1download0000000000000000000001"
         private const val REPLICA_ID: String = "nx1replica00000000000000000000001"
+        private const val NETWORK_PEER_ID: String = "12D3KooWPeerEventTest"
         private const val REPLICA_LIMITS_NOTICE: String =
             "Seven-day re-verification; upload caps apply to peers."
 
@@ -2125,6 +2169,46 @@ class CoreHostTest {
                                     servingAllowed = false,
                                     blocked = "metered_network",
                                 ),
+                        ),
+                ),
+                CborLimits.Default,
+            )
+
+        private fun networkStateEvent(): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(7u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("network.state"),
+                    "data" to
+                        CborValue.textMap(
+                            "state" to CborValue.Text("degraded"),
+                            "peer_count" to CborValue.Unsigned(0u),
+                            "transports" to
+                                CborValue.Array(
+                                    listOf(CborValue.Text("quic"), CborValue.Text("tcp")),
+                                ),
+                            "reason" to CborValue.Text("no_peers"),
+                        ),
+                ),
+                CborLimits.Default,
+            )
+
+        private fun networkPeerEvent(): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(8u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("network.peer_event"),
+                    "data" to
+                        CborValue.textMap(
+                            "peer_id" to CborValue.Text(NETWORK_PEER_ID),
+                            "event" to CborValue.Text("connected"),
+                            "direction" to CborValue.Text("outbound"),
+                            "transport" to CborValue.Text("tcp"),
+                            "path" to CborValue.Text("direct"),
+                            "relay_peer_id" to CborValue.Null,
+                            "reason" to CborValue.Null,
                         ),
                 ),
                 CborLimits.Default,

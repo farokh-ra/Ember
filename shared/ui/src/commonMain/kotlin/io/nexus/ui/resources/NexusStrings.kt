@@ -680,6 +680,7 @@ public interface NexusStrings {
     public val networkConnecting: String
     public val networkOnline: String
     public val networkDegraded: String
+    public val networkListening: String
     public val networkOfflineBody: String
     public val networkConnectingBody: String
     public val networkOnlineBody: String
@@ -804,8 +805,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val demoBannerShort: String = "Prototype build — some screens use sample data"
     override val demoBannerBody: String =
         "Identity, core lifecycle, library, publish, local Explore, search, downloads, hosting, and " +
-            "network state are real. Profile still shows sample data. Transfers and announcements stay " +
-            "disabled while networking is off."
+            "network state are real. Profile still shows sample data. Transfers and announcements need " +
+            "a connected peer."
     override val demoContent: String = "Demo content"
     override val sampleRecord: String = "Sample record"
     override val sampleDownload: String = "Sample transfer"
@@ -892,7 +893,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val welcomeSampleNoticeTitle: String = "Sample screens stay labelled"
     override val welcomeSampleNoticeBody: String =
         "Your identity is real and stored on this device, and the network status screen reads the " +
-            "core's real disabled state. The profile screen still uses sample data."
+            "core's real network state. The profile screen still uses sample data."
     override val welcomeValueLocalTitle: String = "Local-first"
     override val welcomeValueLocalBody: String =
         "Browse local records and saved downloads without waiting for a network."
@@ -958,9 +959,9 @@ public object EnglishNexusStrings : NexusStrings {
     override val exploreLocalSection: String = "On this device"
     override val exploreLocalOnlyTitle: String = "Local records only"
     override val exploreLocalOnlyBody: String =
-        "Explore reads this device's verified index. Networking is disabled, " +
-            "so no remote record is discovered or fetched."
-    override val exploreCoverageLocalOnly: String = "Local index only. Remote discovery is disabled."
+        "Explore reads this device's verified index. It does not query peers, so a record " +
+            "published elsewhere is not discovered here."
+    override val exploreCoverageLocalOnly: String = "Local index only. Explore does not query peers."
     override val exploreOrderLabel: String = "Order"
     override val exploreModeRecent: String = "Newest"
     override val exploreModeRandom: String = "Shuffle"
@@ -1013,8 +1014,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val searchResultCount: (Int) -> String = { count -> "Results: $count" }
     override val searchBlankTitle: String = "Search this device"
     override val searchBlankBody: String =
-        "Enter a title, tag, or uploader. Search reads records this device verified; " +
-            "networking is off, so no peer or index provider is queried."
+        "Enter a title, tag, or uploader. Search starts from records this device verified, then " +
+            "asks optional index providers only while a peer is online."
     override val searchNoResultsTitle: String = "No matching records"
     override val searchNoResultsBody: String = "No verified local record matches this query and filter."
     override val searchClearFilters: String = "Clear filters"
@@ -1024,8 +1025,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val searchLoadMore: String = "Load more results"
     override val searchLocalOnlyTitle: String = "Verified local index"
     override val searchLocalOnlyBody: String =
-        "Search reads records this device has verified. Peers and optional index providers are " +
-            "not queried while networking is off."
+        "Search starts from records this device has verified. Optional index providers are queried " +
+            "only while a peer is online, so without a peer the results are local."
     override val searchCoverageLocalOnly: String = "Local results only; no provider contributed rows."
     override val searchCoverageMayBeIncomplete: String =
         "Results may be incomplete; the local candidate set is bounded."
@@ -1183,8 +1184,8 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val publishTitle: String = "Publish a file"
     override val publishSubtitle: String =
-        "Publishing signs a record on this device. Networking is disabled in this build, " +
-            "so nothing is discoverable by peers yet."
+        "Publishing signs a record on this device. It is announced to the network only while a " +
+            "peer is connected."
     override val publishUnavailableTitle: String = "Publishing is a demo in this preview"
     override val publishUnavailableBody: String =
         "The Rust core supports signed publications, but this form is sample data. " +
@@ -1241,13 +1242,13 @@ public object EnglishNexusStrings : NexusStrings {
         "The signed record can be discovered before anyone downloads it. Serving depends on this device staying online."
     override val publishButton: String = "Publish locally"
     override val publishButtonNote: String =
-        "The record is signed and stored on this device. With networking disabled " +
-            "it is not announced or served to peers."
+        "The record is signed and stored on this device. It is announced only while a peer is " +
+            "connected; otherwise publish again once one is."
 
-    override val publishLocalOnlyTitle: String = "Local publication only"
+    override val publishLocalOnlyTitle: String = "Stored on this device"
     override val publishLocalOnlyBody: String =
-        "The core signs the record and keeps the file on this device. Networking is disabled in this build, " +
-            "so the publication is not announced and no peer can fetch it yet."
+        "The core signs the record and keeps the file on this device. A peer can discover and fetch it " +
+            "only while this node is connected and serving."
     override val publishSelectFileTitle: String = "Choose an imported file"
     override val publishSelectFileBody: String =
         "Only files already imported into the managed store can be published. Import a file in the Library first."
@@ -1262,8 +1263,8 @@ public object EnglishNexusStrings : NexusStrings {
         "The publication was not created. The file stays in your library and nothing was announced."
     override val publishSucceededTitle: String = "Published locally"
     override val publishSucceededBody: String =
-        "The signed record is stored on this device. Because networking is disabled, it was not announced " +
-            "and no peer can fetch it yet."
+        "The signed record is stored on this device. It was announced only if a peer was connected " +
+            "when you published; otherwise no peer can find it yet."
     override val publishViewDetails: String = "View details"
     override val publishPublishedFilesTitle: String = "Published files"
     override val publishPublishedFilesEmpty: String =
@@ -1284,14 +1285,14 @@ public object EnglishNexusStrings : NexusStrings {
         "This publication is unpublished. The local bytes are retained and this device no longer serves it."
     override val publishDetailsRetained: String = "Local bytes retained"
     override val publishDetailsUnavailableBody: String =
-        "The signed record is not cached on this device. Nothing was fetched, because networking is disabled."
+        "The signed record is not cached on this device. Nothing was fetched from a peer."
     override val publishDetailsFile: String = "File"
     override val publishDetailsTombstone: String = "Tombstone"
     override val publishDetailsPreviewKind: String = "Preview kind"
     override val publishDetailsPreviewReason: String = "Preview rule"
     override val publishDetailsNoSourcesTitle: String = "No remote sources"
     override val publishDetailsNoSourcesBody: String =
-        "Only this device holds the record. Networking is disabled, so no peer source is known or contacted."
+        "Only this device holds the record. No peer source is known or contacted."
     override val publishCategoryDocuments: String = "Documents"
     override val publishCategoryImages: String = "Images"
     override val publishCategoryAudio: String = "Audio"
@@ -1302,7 +1303,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val publishCategoryOther: String = "Other"
     override val availabilityLocal: String = "Local only"
     override val availabilityLocalDefinition: String =
-        "The verified bytes and signed record are on this device. No peer has been contacted."
+        "The verified bytes and signed record are on this device, and no peer has served them yet."
 
     override val libraryTitle: String = "Library"
     override val librarySubtitle: String =
@@ -1310,7 +1311,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val libraryLocalOnlyTitle: String = "Local files only"
     override val libraryLocalOnlyBody: String =
         "Imported files stay on this device. You can publish a local record and host a verified copy, but " +
-            "networking is disabled, so nothing here is announced or shared with a peer."
+            "nothing here is announced or shared until a peer connects."
     override val libraryImport: String = "Import a file"
     override val libraryImporting: String = "Importing…"
     override val libraryImportDone: (String) -> String = { name -> "Imported $name" }
@@ -1369,8 +1370,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val downloadsDeletedDone: String = "Demo only — no file was deleted."
     override val downloadsEmptyTitle: String = "No stored transfers"
     override val downloadsEmptyBody: String =
-        "Nothing is downloading and no incomplete transfer is stored on this device. Transfers need a " +
-            "connected source, and this build keeps networking disabled."
+        "Nothing is downloading and no incomplete transfer is stored on this device. A transfer needs a " +
+            "connected peer that serves the content."
     override val downloadsRestore: String = "Restore demo downloads"
     override val downloadsCompleteNote: String =
         "Completed downloads remain in the library until you delete or export them."
@@ -1400,8 +1401,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val downloadsSafetyWarning: (String) -> String = { message -> "Safety: $message" }
     override val downloadsNetworkTitle: String = "Transfers need a connected source"
     override val downloadsNetworkBody: String =
-        "This build keeps networking disabled, so a new transfer cannot start and a stored transfer " +
-            "cannot resume. Rows below are read from the core and stay on this device."
+        "A transfer needs a connected peer that serves the content. Rows below are read from the core " +
+            "and stay on this device until a source completes."
     override val downloadsUnavailableTitle: String = "Downloads are unavailable"
     override val downloadsUnavailableBody: String =
         "The core is not running, so stored transfers cannot be read."
@@ -1463,10 +1464,10 @@ public object EnglishNexusStrings : NexusStrings {
         "Hosting actions are simulated. Restore the sample list to keep exploring."
     override val hostedRestore: String = "Restore demo hosted files"
 
-    override val hostingNetworkTitle: String = "Hosting works offline; announcing does not"
+    override val hostingNetworkTitle: String = "Hosting is local until a peer connects"
     override val hostingNetworkBody: String =
-        "This build verifies and stores a hosted copy on this device, but networking is disabled. " +
-            "No peer can be told about a replica, and no peer can fetch one, until discovery and transfer are wired."
+        "The core verifies and stores a hosted copy on this device. A replica is announced and served " +
+            "only while this node is online and has a connected peer."
     override val hostingPolicyTitle: String = "Hosting limits"
     override val hostingPolicyAllowed: String = "Serving allowed by policy"
     override val hostingPolicyBlocked: String = "Serving blocked by policy"
@@ -1508,7 +1509,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val hostingStateFailed: String = "Verification failed"
     override val hostingStateRemoved: String = "Removed"
     override val hostingUnannouncedNote: String =
-        "The local copy is verified. Networking is off, so no peer has been told about it."
+        "The local copy is verified. No peer is connected, so nothing has been told about it yet."
     override val hostingVerifiedSize: (String) -> String = { value -> "Verified size: $value" }
     override val hostingLastError: (String) -> String = { code -> "Last error: $code" }
     override val hostingActionPause: String = "Pause"
@@ -1541,8 +1542,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val hostingHostAction: String = "Host"
     override val hostingHostDialogTitle: String = "Host this published file?"
     override val hostingHostDialogBody: String =
-        "The core verifies the complete local file and manifest, then stores a hosting replica. Networking is " +
-            "off, so the replica is not announced to any peer."
+        "The core verifies the complete local file and manifest, then stores a hosting replica. The " +
+            "replica is announced only while a peer is connected."
     override val hostingHostDialogConfirm: String = "Verify and host"
     override val hostingAllHosted: String =
         "Every published file on this device is already hosted."
@@ -1552,8 +1553,8 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val settingsTitle: String = "Settings"
     override val settingsSubtitle: String =
-        "Local settings work in this preview. Identity backup and network entry-point editing are not " +
-            "available yet."
+        "Appearance and network entry points are live on this device. Identity backup, storage quota, " +
+            "and bandwidth limits are not available yet."
     override val settingsAppearance: String = "Appearance"
     override val settingsTheme: String = "Theme"
     override val settingsThemeSystem: String = "System"
@@ -1579,8 +1580,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val settingsBootstrapPeers: String = "Bootstrap peers"
     override val settingsBootstrapValue: (Int) -> String = { count -> "$count configured" }
     override val settingsBootstrapBody: String =
-        "Bootstrap peers are entry points, not identity or content authorities. Networking stays " +
-            "disabled in this build, so no entry point is contacted."
+        "Bootstrap peers are entry points, not identity or content authorities. Add one on the Network " +
+            "screen to find peers."
     override val settingsRelays: String = "Community relays"
     override val settingsRelayValue: (Int) -> String = { count -> "$count configured" }
     override val settingsNetworkState: String = "Core state"
@@ -1635,6 +1636,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkConnecting: String = "Connecting"
     override val networkOnline: String = "Online"
     override val networkDegraded: String = "Degraded"
+    override val networkListening: String = "Listening"
     override val networkOfflineBody: String =
         "No usable network path exists. Local data is still usable."
     override val networkConnectingBody: String =
@@ -1642,7 +1644,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkOnlineBody: String =
         "At least one usable path exists. This does not mean any specific file is available."
     override val networkDegradedBody: String =
-        "Some paths are failing. Remaining peers may still work, and results may be incomplete."
+        "This node is listening but no peer is connected. Add a bootstrap peer or relay, or check the " +
+            "configured ones."
     override val networkPeerCount: String = "Connected peers"
     override val networkPeers: (Int) -> String = { count -> "$count peers (demo)" }
     override val networkBootstrapTitle: String = "Bootstrap paths"
@@ -1713,9 +1716,9 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkStoppingBody: String = "The core is shutting down its networking layer."
     override val networkUnknownBody: String =
         "The core reported a state this build does not understand."
-    override val networkDisabledTitle: String = "Networking is disabled in this build"
+    override val networkDisabledTitle: String = "Networking is disabled by configuration"
     override val networkDisabledNotice: String =
-        "These values are the core's real disabled state. No listener is active, no bootstrap or relay " +
+        "The core is not running its networking layer. No listener is active, no bootstrap or relay " +
             "is contacted, and no peer can connect or transfer."
     override val networkCoreUnavailableTitle: String = "The core is not running"
     override val networkCoreUnavailableBody: String =
@@ -1726,8 +1729,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkCommandFailed: String = "The core refused that network change."
     override val networkCommandFailedTitle: String = "The network change was refused."
     override val networkEntryPointsReadOnly: String =
-        "Entry points can be edited once networking is enabled in a later build. The core refuses topology " +
-            "changes while its networking layer is off."
+        "Entry points can be edited while the core is running its networking layer. The core refuses " +
+            "topology changes while networking is off."
     override val networkAddressRequired: String = "Enter a multiaddr before adding an entry."
     override val networkPeerId: String = "Peer ID"
     override val networkTransports: String = "Transports"
@@ -1736,7 +1739,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkObservedAddresses: String = "Observed addresses"
     override val networkConnectionCount: String = "Connections"
     override val networkBootstrapConnected: String = "Connected entry points"
-    override val networkBootstrapEmpty: String = "No bootstrap entry is configured."
+    override val networkBootstrapEmpty: String =
+        "No bootstrap entry is configured. Without one this node only accepts inbound connections."
     override val networkBootstrapAddHint: String =
         "Add a multiaddr such as /ip4/203.0.113.10/udp/4001/quic-v1/p2p/12D3KooW..."
     override val networkRelayAddHint: String =
@@ -1745,7 +1749,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkRemove: String = "Remove"
     override val networkPeersTitle: String = "Observed peers"
     override val networkPeersBody: String =
-        "Peers this process authenticated. The list is empty while networking is disabled."
+        "Peers this process authenticated. The list stays empty until a peer connects."
     override val networkPeersEmpty: String = "No peer has connected."
     override val networkLoadMorePeers: String = "Load more peers"
     override val networkPeerReconnect: String = "Reconnect"

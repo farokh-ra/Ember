@@ -84,16 +84,70 @@ fn guarded_ptr<T>(fallback: T, action: impl FnOnce() -> T) -> T {
 
 /// JNI load hook. A version mismatch is rejected by returning `JNI_ERR`.
 ///
+/// On Android it also hands the process `JavaVM` and application `Context` to
+/// `ndk-context`. `libp2p-dns` reads the platform DNS servers through
+/// `hickory-resolver`, which asks `ndk-context` for the `ConnectivityManager`
+/// and panics with "android context was not initialized" when that is missing.
+/// The network driver starts on a Rust thread, so the context has to be
+/// registered before any resolver is built.
+///
 /// # Safety
 ///
 /// Called by the JVM with a valid `JavaVM*` and reserved pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn JNI_OnLoad(_vm: *mut c_void, _reserved: *mut c_void) -> jint {
+pub unsafe extern "system" fn JNI_OnLoad(vm: *mut c_void, _reserved: *mut c_void) -> jint {
+    #[cfg(target_os = "android")]
+    // SAFETY: the JVM passes a live `JavaVM*` to `JNI_OnLoad`.
+    unsafe {
+        register_android_context(vm);
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = vm;
     if nexus_core::ABI_VERSION == crate::nexus_core_abi_version() {
         JNI_VERSION_1_6
     } else {
         JNI_ERR
     }
+}
+
+/// Registers the application context for `ndk-context`.
+///
+/// The global reference is intentionally leaked: resolvers keep using the
+/// context for the life of the process, and there is no point at which the
+/// driver is guaranteed to have stopped.
+#[cfg(target_os = "android")]
+unsafe fn register_android_context(vm: *mut c_void) {
+    let Ok(java_vm) = (unsafe { jni::JavaVM::from_raw(vm.cast()) }) else {
+        return;
+    };
+    let Ok(mut env) = java_vm.get_env() else {
+        return;
+    };
+    let Ok(activity_thread) = env.find_class("android/app/ActivityThread") else {
+        return;
+    };
+    let Ok(application) = env.call_static_method(
+        activity_thread,
+        "currentApplication",
+        "()Landroid/app/Application;",
+        &[],
+    ) else {
+        return;
+    };
+    let Ok(application) = application.l() else {
+        return;
+    };
+    if application.is_null() {
+        return;
+    }
+    let Ok(global) = env.new_global_ref(application) else {
+        return;
+    };
+    let context = global.as_obj().as_raw().cast();
+    std::mem::forget(global);
+    // SAFETY: `vm` is the live `JavaVM*` and `context` is a global reference
+    // that stays valid for the life of the process.
+    unsafe { ndk_context::initialize_android_context(vm, context) };
 }
 
 #[unsafe(no_mangle)]

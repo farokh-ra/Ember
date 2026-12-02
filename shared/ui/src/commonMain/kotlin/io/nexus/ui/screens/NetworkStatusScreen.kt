@@ -55,11 +55,10 @@ import io.nexus.ui.theme.NexusSpacing
 /**
  * Network state, peers, and entry points read from the core.
  *
- * The screen never shows a simulated state. Both shells keep networking
- * disabled, so the reachable state is the core's own disabled status with no
- * peers and no transfer. The core also refuses topology edits while its
- * networking layer is off, so the entry-point fields stay read-only until a
- * later slice enables networking.
+ * The screen never shows a simulated state. The core owns the listeners and
+ * the peer table, so a fresh node usually reports `degraded` with no peer until
+ * the operator adds a bootstrap entry or a peer dials in. Entry-point fields
+ * stay editable while the core is running its networking layer.
  */
 @Composable
 public fun NetworkStatusScreen(
@@ -168,8 +167,8 @@ public fun NetworkStatusScreen(
                 LinearProgressIndicator(modifier = Modifier.weight(1f))
             }
         }
-        // The core refuses topology edits while its networking layer is off, so
-        // the entry-point fields stay read-only instead of failing every add.
+        // The core refuses topology edits only while its networking layer is off,
+        // so the fields are editable in the normal running build.
         val editable = status.state != NetworkState.DISABLED
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val expanded = maxWidth >= NexusBreakpoints.expanded

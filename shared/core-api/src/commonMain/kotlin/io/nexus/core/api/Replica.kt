@@ -101,10 +101,10 @@ public data class ReplicaUsage(
  * One explicit hosting row.
  *
  * [announced] means this device advertised the content to the network; it stays
- * false while networking is disabled. [serving] means the row is active and the
- * hosting policy allows serving, which the core may report as true even offline
- * because the policy does not depend on the network. Neither flag is a claim
- * that a peer fetched the file.
+ * false until a peer is connected when the replica is published. [serving] means
+ * the row is active and the hosting policy allows serving, which the core may
+ * report as true even offline because the policy does not depend on the network.
+ * Neither flag is a claim that a peer fetched the file.
  */
 public data class ReplicaRecord(
     public val replicaId: String,
@@ -261,10 +261,10 @@ public sealed interface ReplicaEvent {
  * The explicit hosting surface the UI can use without native handles.
  *
  * Hosting a local copy works offline: the core verifies the complete file and
- * stores the row. Advertising a replica needs a running network, and serving it
- * to a peer needs discovery and transfer. Both shells keep networking disabled
- * in this build, so the screen must not claim that a peer can fetch a hosted
- * file.
+ * stores the row. Advertising a replica needs a running network with a
+ * connected peer, and serving it to a peer needs discovery and transfer. The
+ * screen must not claim that a peer can fetch a hosted file until the core
+ * reports an announcement.
  */
 public interface ReplicaGateway {
     /** Replica and hosting events pushed by the core. */

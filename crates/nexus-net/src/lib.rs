@@ -22,6 +22,7 @@ mod relay;
 mod shared;
 mod state;
 
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -197,7 +198,14 @@ impl Network {
                 let _ = thread.join();
                 Err(error)
             }
-            Err(_) => {
+            // A dropped sender means the driver thread exited without reporting
+            // success or an error, which is a failed start rather than a slow
+            // one. Reporting a timeout here hid a panicking driver.
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = thread.join();
+                Err(NetError::DriverFailed)
+            }
+            Err(RecvTimeoutError::Timeout) => {
                 let _ = thread.join();
                 Err(NetError::Timeout)
             }

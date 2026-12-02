@@ -193,10 +193,11 @@ public data class SearchCancelResult(
  * The verified search surface the UI can use without native handles.
  *
  * Local results come from the verified index and are returned before any
- * provider work starts. Optional providers are contacted only when networking
- * is running; both shells keep it disabled in this build, so `distributed`
- * stays false and no remote record can appear. Provider fan-out events are not
- * surfaced yet because they cannot occur while networking is off.
+ * provider work starts. Optional providers are contacted only while the core
+ * reports its network `online`; without a connected peer `distributed` stays
+ * false and no remote record can appear. Provider fan-out events are not
+ * surfaced yet, so a distributed search shows the local page with coverage
+ * marked pending until the query is run again.
  */
 public interface SearchGateway {
     /**

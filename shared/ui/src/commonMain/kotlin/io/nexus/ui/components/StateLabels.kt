@@ -46,7 +46,7 @@ public fun coreNetworkStateLabel(
         NetworkState.DISABLED -> strings.networkDisabled
         NetworkState.STARTING -> strings.networkConnecting
         NetworkState.ONLINE -> strings.networkOnline
-        NetworkState.DEGRADED -> strings.networkDegraded
+        NetworkState.DEGRADED -> strings.networkListening
         NetworkState.UNAVAILABLE -> strings.networkUnavailable
         NetworkState.STOPPING -> strings.networkStopping
         NetworkState.UNKNOWN, null -> strings.networkUnknown
@@ -57,7 +57,7 @@ public fun coreNetworkStateIcon(state: NetworkState?): ImageVector =
     when (state) {
         NetworkState.ONLINE -> NexusIcons.Check
         NetworkState.STARTING -> NexusIcons.Refresh
-        NetworkState.DEGRADED -> NexusIcons.Warning
+        NetworkState.DEGRADED -> NexusIcons.Globe
         NetworkState.UNAVAILABLE -> NexusIcons.Error
         NetworkState.STOPPING -> NexusIcons.Stop
         NetworkState.UNKNOWN, null -> NexusIcons.More
@@ -69,7 +69,7 @@ public fun coreNetworkStateTone(state: NetworkState?): StatusTone =
     when (state) {
         NetworkState.ONLINE -> StatusTone.AVAILABLE
         NetworkState.STARTING -> StatusTone.INFO
-        NetworkState.DEGRADED -> StatusTone.CAUTION
+        NetworkState.DEGRADED -> StatusTone.NEUTRAL
         NetworkState.UNAVAILABLE -> StatusTone.NEGATIVE
         NetworkState.DISABLED, NetworkState.STOPPING, NetworkState.UNKNOWN, null -> StatusTone.NEUTRAL
     }

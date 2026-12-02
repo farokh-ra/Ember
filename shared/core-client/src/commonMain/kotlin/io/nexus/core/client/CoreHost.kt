@@ -35,6 +35,7 @@ import io.nexus.core.api.NatReachability
 import io.nexus.core.api.NetworkConnectivity
 import io.nexus.core.api.NetworkDht
 import io.nexus.core.api.NetworkDiagnosis
+import io.nexus.core.api.NetworkEvent
 import io.nexus.core.api.NetworkGateway
 import io.nexus.core.api.NetworkOperation
 import io.nexus.core.api.NetworkPeer
@@ -119,11 +120,14 @@ public class CoreHost(
         MutableSharedFlow<DownloadEvent>(extraBufferCapacity = DOWNLOAD_EVENT_BUFFER)
     private val mutableReplicaEvents =
         MutableSharedFlow<ReplicaEvent>(extraBufferCapacity = REPLICA_EVENT_BUFFER)
+    private val mutableNetworkEvents =
+        MutableSharedFlow<NetworkEvent>(extraBufferCapacity = NETWORK_EVENT_BUFFER)
     private var client: NativeCoreClient? = null
     private var statusJob: Job? = null
     private var identityJob: Job? = null
     private var downloadJob: Job? = null
     private var replicaJob: Job? = null
+    private var networkJob: Job? = null
     private var starting: Job? = null
     private var closed: Boolean = false
 
@@ -132,6 +136,9 @@ public class CoreHost(
 
     /** Replica and hosting events pushed by the core. */
     override val replicaEvents: Flow<ReplicaEvent> = mutableReplicaEvents.asSharedFlow()
+
+    /** Network state and peer events pushed by the core. */
+    override val networkEvents: Flow<NetworkEvent> = mutableNetworkEvents.asSharedFlow()
 
     /** Current lifecycle status; safe to collect from UI code. */
     public val status: StateFlow<CoreStatus> = mutableStatus.asStateFlow()
@@ -218,6 +225,7 @@ public class CoreHost(
         identityJob = scope.launch { collectIdentityEvents(created) }
         downloadJob = scope.launch { collectDownloadEvents(created) }
         replicaJob = scope.launch { collectReplicaEvents(created) }
+        networkJob = scope.launch { collectNetworkEvents(created) }
         publish(created)
         refreshIdentityStatusQuietly()
     }
@@ -401,7 +409,7 @@ public class CoreHost(
      * Runs one local Explore query.
      *
      * The core reads its verified local index. It does not contact a provider
-     * or a peer, because networking stays disabled in this build.
+     * or a peer.
      */
     override suspend fun explore(
         mode: ExploreMode,
@@ -436,9 +444,9 @@ public class CoreHost(
     /**
      * Runs one verified search.
      *
-     * The first page is local. Optional index providers are queried only when
-     * the core has a running network; this build keeps networking disabled, so
-     * every returned row comes from the local verified index.
+     * The first page is local. Optional index providers are queried only while
+     * the core reports its network `online`, so without a connected peer every
+     * returned row comes from the local verified index.
      */
     override suspend fun search(
         request: SearchRequest,
@@ -590,8 +598,8 @@ public class CoreHost(
      * Starts a download from a publication or content ID.
      *
      * The core requires a running network and at least one already-connected
-     * source. With networking disabled it returns `network_unavailable`
-     * without creating a row.
+     * source. Without one it returns `network_unavailable` without creating a
+     * row.
      */
     override suspend fun start(
         publicationId: String?,
@@ -720,7 +728,7 @@ public class CoreHost(
      * Explicitly hosts a verified local copy.
      *
      * The core verifies the complete local file and manifest before the row
-     * becomes active. With networking disabled it stays unannounced.
+     * becomes active. Without a connected peer it stays unannounced.
      */
     override suspend fun host(
         publicationId: String?,
@@ -851,7 +859,7 @@ public class CoreHost(
      *
      * The core stores the record and starts serving locally before it tries the
      * network. The terminal event is awaited only to report whether the record
-     * was announced; with networking disabled it reports `announced = false`.
+     * was announced; without a connected peer it reports `announced = false`.
      */
     @Suppress("TooGenericExceptionCaught", "ReturnCount")
     override suspend fun publish(request: PublishRequest): PublishResult {
@@ -896,7 +904,7 @@ public class CoreHost(
      * Signs a tombstone and stops local serving.
      *
      * Local bytes are retained. The terminal event is awaited only to report
-     * whether the withdrawal was announced; with networking disabled it is not.
+     * whether the withdrawal was announced; without a connected peer it is not.
      */
     @Suppress("TooGenericExceptionCaught")
     override suspend fun unpublish(publicationId: String): UnpublishResult {
@@ -1611,6 +1619,40 @@ public class CoreHost(
         }
     }
 
+    private suspend fun collectNetworkEvents(current: NativeCoreClient) {
+        current.nativeEvents.collect { event ->
+            when (event.type) {
+                NETWORK_STATE_EVENT -> {
+                    mutableNetworkEvents.tryEmit(
+                        NetworkEvent.StateChanged(
+                            state = NetworkState.fromWire(event.data.text("state")),
+                            peerCount = event.data.count("peer_count"),
+                            transports = event.data.stringList("transports"),
+                            reason = event.data.text("reason"),
+                        ),
+                    )
+                }
+
+                NETWORK_PEER_EVENT -> {
+                    val peerId = event.data.text("peer_id")
+                    if (peerId != null) {
+                        mutableNetworkEvents.tryEmit(
+                            NetworkEvent.PeerEvent(
+                                peerId = peerId,
+                                event = event.data.text("event").orEmpty(),
+                                direction = event.data.text("direction"),
+                                transport = event.data.text("transport"),
+                                path = event.data.text("path"),
+                                relayPeerId = event.data.text("relay_peer_id"),
+                                reason = event.data.text("reason"),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun refreshIdentityStatusQuietly() {
         try {
             refresh()
@@ -1668,6 +1710,8 @@ public class CoreHost(
         downloadJob = null
         replicaJob?.cancel()
         replicaJob = null
+        networkJob?.cancel()
+        networkJob = null
         client?.close()
         client = null
         mutableStatus.value = CoreStatus.unavailable()
@@ -1908,5 +1952,8 @@ public class CoreHost(
         private const val HOSTING_LIMITS_EVENT: String = "hosting.limits_changed"
         private const val REPLICA_MAINTENANCE_EVENT: String = "replica.maintenance_completed"
         private const val REPLICA_EVENT_BUFFER: Int = 64
+        private const val NETWORK_STATE_EVENT: String = "network.state"
+        private const val NETWORK_PEER_EVENT: String = "network.peer_event"
+        private const val NETWORK_EVENT_BUFFER: Int = 64
     }
 }

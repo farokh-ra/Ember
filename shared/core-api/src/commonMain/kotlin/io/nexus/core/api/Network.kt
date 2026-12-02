@@ -1,5 +1,7 @@
 package io.nexus.core.api
 
+import kotlinx.coroutines.flow.Flow
+
 /** Lifecycle state the core reports for its networking layer. */
 public enum class NetworkState(
     public val wire: String,
@@ -108,6 +110,40 @@ public enum class NetworkPeerState(
         /** Parses a returned state, defaulting to [UNKNOWN]. */
         public fun fromWire(value: String?): NetworkPeerState = entries.firstOrNull { it.wire == value } ?: UNKNOWN
     }
+}
+
+/** Push events the core emits while its networking layer runs. */
+public sealed interface NetworkEvent {
+    /**
+     * The aggregate state changed.
+     *
+     * [peerCount] and [transports] are the core's snapshot at the moment of the
+     * change; use [NetworkGateway.status] for the full counters. [reason] is a
+     * short, redacted explanation when the core has one.
+     */
+    public data class StateChanged(
+        public val state: NetworkState,
+        public val peerCount: Int,
+        public val transports: List<String>,
+        public val reason: String?,
+    ) : NetworkEvent
+
+    /**
+     * One peer connection event.
+     *
+     * The core also updates its peer table, so the UI should re-read the table
+     * instead of reconstructing it from individual events. Path fields describe
+     * observed transport metadata only; they are not a reachability promise.
+     */
+    public data class PeerEvent(
+        public val peerId: String,
+        public val event: String,
+        public val direction: String?,
+        public val transport: String?,
+        public val path: String?,
+        public val relayPeerId: String?,
+        public val reason: String?,
+    ) : NetworkEvent
 }
 
 /** Kademlia role and counters reported with the network status. */
@@ -285,11 +321,13 @@ public data class NetworkOperation(
  *
  * Every method reads the core's own observations. Bootstrap entries and relays
  * are entry points the operator chose; they are not identity, content, or
- * availability authorities. Both shells keep networking disabled in this
- * build, so a disabled status is the only reachable runtime state and no peer
- * can connect, reconnect, or transfer.
+ * availability authorities. State changes and peer connections are pushed
+ * through [networkEvents], so the UI can react without polling.
  */
 public interface NetworkGateway {
+    /** State and peer events pushed by the core while networking runs. */
+    public val networkEvents: Flow<NetworkEvent>
+
     /** Reads the aggregate network status. */
     public suspend fun status(): NetworkStatus
 
