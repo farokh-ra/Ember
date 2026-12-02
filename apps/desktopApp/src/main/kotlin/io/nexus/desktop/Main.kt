@@ -44,9 +44,9 @@ fun main() =
                         NativeConfig(
                             dataRoot = dataRoot,
                             appVersion = APP_VERSION,
-                            // Networking stays off until the discovery slice
-                            // replaces demo content with real peer state.
-                            networkEnabled = false,
+                            // Networking is on: the core owns the listeners,
+                            // discovery, and peer state, and the UI reports it.
+                            networkEnabled = true,
                         ),
                     secretStore = DpapiSecretStore(dataRoot),
                     scope = coreScope,

@@ -90,7 +90,7 @@ public sealed interface ImportResult {
  * The local library surface the UI can use without seeing native handles.
  *
  * Importing only writes to the device. Nothing is published, announced, or sent
- * to a peer, and the core keeps networking disabled in this build.
+ * to a peer by the import itself.
  */
 public interface LibraryGateway {
     /** Reads one page of imported files, ordered by content ID. */

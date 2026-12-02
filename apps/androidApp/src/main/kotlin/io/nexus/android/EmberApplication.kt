@@ -15,8 +15,8 @@ import kotlinx.coroutines.launch
  * Process-scoped owner of the native core.
  *
  * The core survives activity recreation because the identity vault and the
- * Android Keystore key are process resources. Networking stays off until the
- * discovery slice wires real peer state into the UI.
+ * Android Keystore key are process resources. Networking is on: the core owns
+ * the listeners, discovery, and peer state, and the UI reports what it finds.
  */
 class EmberApplication : Application() {
     private val coreScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -33,7 +33,7 @@ class EmberApplication : Application() {
                     NativeConfig(
                         dataRoot = filesDir.absolutePath,
                         appVersion = BuildConfig.VERSION_NAME,
-                        networkEnabled = false,
+                        networkEnabled = true,
                     ),
                 secretStore = AndroidKeystoreSecretStore(this),
                 scope = coreScope,

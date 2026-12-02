@@ -1,6 +1,4 @@
 [advisories]
-# Mirrors the exception in deny.toml. RUSTSEC-2026-0620 affects only the
-# AVX-512 backend of curve25519-dalek; the remaining 4.1.3 copy is pinned by
-# snow 0.10 through libp2p-noise, and this workspace does not enable that
-# backend. Remove once libp2p-noise moves to curve25519-dalek >= 5.1.0.
-ignore = ["RUSTSEC-2026-0620"]
+# No advisory exceptions are active. RUSTSEC-2026-0620 no longer applies:
+# snow 0.10.3 dropped the curve25519-dalek 4.x copy from the graph.
+ignore = []

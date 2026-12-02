@@ -60,7 +60,7 @@ import io.nexus.ui.theme.NexusSpacing
  *
  * Records that exist in the sample catalogue render the demo state machine.
  * Every other record ID is treated as a locally owned signed publication and
- * read from the core; nothing is fetched, because networking is disabled.
+ * read from the core; the screen never fetches a peer copy.
  */
 @Composable
 public fun FileDetailsScreen(

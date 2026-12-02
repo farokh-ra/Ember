@@ -35,6 +35,7 @@ import io.nexus.core.api.HostingResult
 import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.ImportPicker
 import io.nexus.core.api.ImportResult
+import io.nexus.core.api.NetworkEvent
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.UnpublishResult
@@ -107,6 +108,15 @@ public fun NexusApp(
 
     LaunchedEffect(controller) {
         controller.replicaEvents.collect { event -> controller.applyReplicaEvent(event) }
+    }
+
+    LaunchedEffect(controller) {
+        controller.networkEvents.collect { event ->
+            when (event) {
+                is NetworkEvent.StateChanged -> controller.applyNetworkState(event)
+                is NetworkEvent.PeerEvent -> controller.refreshNetworkAfterPeerEvent()
+            }
+        }
     }
 
     NexusTheme(darkTheme = darkTheme) {

@@ -44,8 +44,8 @@ import io.nexus.ui.theme.NexusSpacing
  * Publish form backed by the real core.
  *
  * Only an already imported file can be published, and the core receives its
- * content ID rather than a path. The screen says plainly that networking is
- * disabled, so the signed record stays local.
+ * content ID rather than a path. The screen says plainly that the record is
+ * announced only while a peer is connected.
  */
 @Composable
 public fun PublishScreen(

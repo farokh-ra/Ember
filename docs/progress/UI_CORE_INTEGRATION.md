@@ -1,12 +1,16 @@
-# UI and Core Integration: Slices 0-9 Evidence
+# UI and Core Integration: Slices 0-10 Evidence
 
-**Status:** slices 0-9 complete
-**Branch:** `feat/26-packaged-e2e`, PR targets `main`
-**Last updated:** 2026-12-01
+**Status:** slices 0-10 complete
+**Branch:** `feat/27-network-enablement`, PR targets `main`
+**Last updated:** 2026-12-02
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
 the Rust core: the screens rendered demo data and the shells never created a
 `NexusCore`. This document tracks the follow-up integration work.
+
+Slices 0-9 record the state at the time they shipped. Slice 10 enables the
+core's networking layer in both shells, so earlier statements that networking
+is disabled describe those earlier builds, not the current one.
 
 ## 1. Slice plan
 
@@ -22,6 +26,7 @@ the Rust core: the screens rendered demo data and the shells never created a
 | 7 | Search against real results | Complete |
 | 8 | Network status and settings from core state | Complete |
 | 9 | Packaged end-to-end flow on Windows, then Android | Complete |
+| 10 | Real networking, live network events, and honest fallback copy in both shells | Complete |
 
 ## 2. Slice 0: core lifecycle
 
@@ -42,8 +47,7 @@ the Rust core: the screens rendered demo data and the shells never created a
   non-exportable Android Keystore key on Android. There is no plaintext
   fallback.
 - Desktop uses `%LOCALAPPDATA%\Ember\data`; Android uses `filesDir`.
-- Networking is disabled in both shells until the discovery and transfer slices
-  need real peer state.
+- Networking stayed disabled in both shells through slice 9; slice 10 enables it.
 
 ## 3. Slice 1: real identity
 
@@ -138,10 +142,11 @@ Behaviour:
   import, so a published file leaves the Library list and appears under
   "Published files". The UI waits for `publication.published` only to report the
   terminal announcement state.
-- Networking stays disabled in both shells. A publish therefore reports
-  `announced = false` while still storing the record and serving it locally. The
-  screen says this plainly; it never claims that a peer can discover or fetch
-  the file.
+- Networking was disabled in both shells for this slice. A publish therefore
+  reported `announced = false` while still storing the record and serving it
+  locally. The screen said this plainly; it never claimed that a peer could
+  discover or fetch the file. Slice 10 enables networking, so the announcement
+  path can now be attempted.
 - Description is optional and capped by the core at 4,096 UTF-8 bytes. Tags are
   comma-separated, deduplicated, capped at 10, and each tag must be 1–32 bytes.
   Categories are exactly documents, images, audio, video, software, data,
@@ -172,9 +177,9 @@ Behaviour:
 Behaviour:
 
 - Explore calls `discovery.explore` against the local verified index. The core
-  does not contact a provider, index service, or peer, because networking stays
-  disabled in both shells. The screen states this in a persistent notice and
-  never presents a local record as remotely discovered.
+  did not contact a provider, index service, or peer, because networking was
+  disabled in both shells for this slice. The screen states this in a persistent
+  notice and never presents a local record as remotely discovered.
 - Category counts and records come from the core. Selecting a category or a
   different order sends a new first-page query rather than filtering a cached
   page, so the counts and rows describe the same query.
@@ -223,12 +228,14 @@ Behaviour:
   for confirmation and describe exactly what is deleted locally. The core
   requires `confirmation = true` for removal.
 - Start, resume, and every new transfer need a running network and a connected
-  source peer. Both shells keep networking disabled, so the screen carries a
-  persistent notice: a new transfer cannot start, and a stored paused or failed
-  transfer cannot resume. No bytes move and no UI action pretends otherwise.
+  source peer. At this slice both shells kept networking disabled, so the screen
+  carried a persistent notice: a new transfer could not start, and a stored
+  paused or failed transfer could not resume. No bytes moved and no UI action
+  pretended otherwise. Slice 10 turns networking on, but the screen still has no
+  source peer to offer.
 - There is deliberately no start button yet. The gateway and controller support
-  `start`, but no screen entry point will exist until a later discovery slice
-  can produce a real source peer.
+  `start`, but no screen entry point exists until a later discovery slice can
+  produce a real source peer.
 - The safety block from the core is shown as an inert warning. Nothing is
   auto-executed; opening a completed file remains a user action.
 
@@ -268,11 +275,11 @@ Behaviour:
   local publications that are not hosted yet, excluding tombstoned records, and
   each entry runs the core's full local verification before a replica becomes
   active.
-- Networking is disabled in both shells. A replica added offline is verified and
-  stored locally with `announced = false`; the core may still report
-  `serving = true` because its serving policy ignores networking. The screen
-  never claims that a peer was told about a replica or can fetch it, and the
-  status badge reads "Verified, not announced" in that case.
+- At this slice networking was disabled in both shells. A replica added offline
+  was verified and stored locally with `announced = false`; the core could still
+  report `serving = true` because its serving policy ignores networking. The
+  screen never claimed that a peer was told about a replica or could fetch it,
+  and the status badge read "Verified, not announced" in that case.
 - Live `replica.*` and `hosting.limits_changed` events update the visible rows
   and the policy immediately; the next listing replaces them with authoritative
   counts.
@@ -308,8 +315,10 @@ Behaviour:
   results are visible but not clickable because no profile-page route exists
   yet; publication results open the real file-details screen.
 - The coverage banner repeats the core's label and states that no provider
-  contributed rows while networking is disabled. It also says the local
-  candidate set is bounded, so results may be incomplete.
+  contributed rows at this slice, while networking was disabled. It also says
+  the local candidate set is bounded, so results may be incomplete. Slice 10
+  turns networking on but still does not consume provider fan-out events, so the
+  banner remains accurate about what the UI can show.
 - `search.cancel` is implemented and tested in the gateway. The screen does not
   expose a cancel control because local searches finish synchronously in this
   build; provider streaming is not surfaced yet.
@@ -333,17 +342,18 @@ Behaviour:
 - The screen reads `network.status` and `network.connectivity` from the core,
   then lists peers, bootstrap entries, and relays. Nothing on the screen is
   simulated; the previous demo state switch is gone.
-- Both shells still build the core with `networkEnabled = false`, so the
-  reachable state is the core's own `disabled` status. The screen states this in
-  a banner and the summary reports no listener, no peer, and no transfer.
+- At this slice both shells still built the core with `networkEnabled = false`,
+  so the reachable state was the core's own `disabled` status. The screen stated
+  this in a banner and the summary reported no listener, no peer, and no
+  transfer. Slice 10 enables networking.
 - The global network pill and the Settings network section read the same core
   status, so the chrome cannot disagree with the screen.
 - Peers are requested 64 at a time and the controller follows the opaque cursor
   to at most 512 rows. Reconnect is offered per peer and for the node, but the
   core refuses both while disabled; the controller reports a refusal instead of
   implying a connection.
-- Bootstrap and relay entries can be added and removed because the core stores
-  them even while networking is disabled. The core validates the multiaddr
+- Bootstrap and relay entries could be added and removed because the core stored
+  them even while networking was disabled. The core validates the multiaddr
   length and shape; the controller only rejects a blank field before the call.
 - DHT, relay client, and relay-server sections are counters and negotiated
   limits the core reports. A relay data or time limit is shown as "not reported"
@@ -397,9 +407,98 @@ Evidence:
 - Every screen above read the running core. Networking stayed disabled in both
   shells throughout, so no record was announced, discovered, or fetched.
 
-## 12. Verification
+## 12. Slice 10: real networking in both shells
 
-Local gate on 2026-12-01 (slice 9):
+| Change | Location |
+|---|---|
+| `NetworkEvent` sealed interface and `networkEvents` flow on the gateway | `shared/core-api/.../Network.kt` |
+| Core-host collection of `network.state` and `network.peer_event` with a bounded buffer, cancelled on close | `shared/core-client/.../CoreHost.kt` |
+| Network state application and peer-triggered refresh in the controller | `shared/ui/.../NexusAppController.kt` |
+| Live event collection wired in the app and refreshed on core ready | `shared/ui/.../NexusApp.kt` |
+| `degraded` rendered as "Listening" with a neutral tone and globe icon | `shared/ui/.../components/StateLabels.kt` |
+| Networking enabled in both shells | `apps/desktopApp/.../Main.kt`, `apps/androidApp/.../EmberApplication.kt` |
+| Honest fallback copy and editable entry points while the core runs | `shared/ui/.../resources/NexusStrings.kt`, `screens/NetworkStatusScreen.kt` |
+| `no_peers` hint branch for zero bootstrap peers and zero relays | `crates/nexus-core/src/network.rs` |
+| Android JNI load hook registers `JavaVM` and application context for `ndk-context` | `crates/nexus-ffi/src/jni_bridge.rs`, `crates/nexus-ffi/Cargo.toml` |
+| A dead driver thread maps to `DriverFailed` instead of a start timeout | `crates/nexus-net/src/lib.rs` |
+| `snow` raised to 0.10.3 for RUSTSEC-2026-0626; stale RUSTSEC-2026-0620 exception retired | `Cargo.lock`, `deny.toml`, `.cargo/audit.toml` |
+
+Behaviour:
+
+- Both shells start the core with `networkEnabled = true`. A fresh node binds
+  listeners, reports its real peer ID, transports, and listen addresses, and
+  stays `degraded` ("Listening") until a peer connects. The build ships no
+  bootstrap peer or relay, so the first run honestly reports 0 peers and tells
+  the operator to add an entry point.
+- `degraded` is not an error. The pill, Settings, and the Network screen read the
+  same core status. `networkDegraded` remains only for the demo preview state
+  switch.
+- `network.state` and `network.peer_event` are collected by `CoreHost` and
+  exposed as one flow. A state event updates the snapshot; a peer event re-reads
+  the peer table instead of reconstructing it from individual events. Collection
+  stops with the core and the buffer is bounded.
+- Entry points stay editable while the core runs its networking layer. The core
+  validates each multiaddr; the screen reports a refusal instead of implying a
+  connection.
+- The search provider fan-out is still not consumed by the UI. Provider rows,
+  remote coverage, and provider failures therefore remain unrendered, and the
+  coverage banner says the local candidate set is bounded.
+- On Android, `libp2p-dns` resolves names through `hickory-resolver`, which asks
+  `ndk-context` for the platform `ConnectivityManager`. Without a registered
+  context the driver thread panicked with "android context was not initialized",
+  and the start surfaced as a timeout. `JNI_OnLoad` now registers the process
+  `JavaVM` and application `Context` before any resolver is built. The
+  `RecvTimeoutError` split keeps a dead driver visible as `driver_failed` rather
+  than a misleading timeout.
+
+Evidence:
+
+| Flow | Windows 10 Pro 22H2, packaged build | Android 15 emulator |
+|---|---|---|
+| Network state | "Listening" pill in Explore and Settings | "Listening" pill in Explore and Settings |
+| Peer ID | `12D3KooWBYGLN9L6zchQXv2Dyn42tcwW5CjffoD6Tqck6Zc4oazD` | `12D3KooWGh6ecB8DMmAVV28fB4TDZkon6ze1EyDhs4Eo6RA4N9GD` |
+| Transports | `quic, tcp, relay` | `quic, tcp, relay` |
+| Listeners | `/ip4/<interface>/tcp/7301` (interface address omitted) | `/ip4/10.0.2.15/tcp/41689`, `/ip4/127.0.0.1/tcp/41689`, `/ip4/10.0.2.15/udp/51628/quic-v1`, `/ip4/127.0.0.1/udp/51628/quic-v1` |
+| Bootstrap / relays | 0 / 0 | 0 / 0 |
+| Peers | 0, not bootstrapped, DHT `client` | 0, not bootstrapped |
+| Entry point edit | Added a local multiaddr by keyboard; it appeared in the list, persisted to `bootstrap.list`, and the state stayed "Listening" | Not exercised |
+
+- The Windows run used the packaged distributable from
+  `:apps:desktopApp:createDistributable` at `%LOCALAPPDATA%\Ember\data`.
+- The Android run used the debug APK on the MuMuPlayerGlobal emulator image,
+  cleared app data, created the identity "Tester", and restarted the process.
+  The restarted process reported a listener again.
+- The entry-point test data was removed afterwards (`bootstrap.list` and its
+  backup); the data directory was left as found.
+- No bootstrap peer or relay was available, so no connection, DHT bootstrap,
+  relay reservation, announcement, discovery, or transfer was observed.
+
+## 13. Verification
+
+Local gate on 2026-12-02 (slice 10):
+
+| Check | Result |
+|---|---|
+| `.\scripts\build-native.ps1 -Target All -Configuration Release` | Passed: Windows DLL, C harness, Android arm64-v8a and x86_64 |
+| `.\scripts\build.ps1 -SkipNative -WithDependencyScan` | Passed |
+| Rust tests | 397 passed, 0 failed |
+| `cargo fmt`, `cargo clippy -D warnings`, `cargo deny`, `cargo audit` | Passed |
+| `spotlessCheck` and `detekt` | Passed |
+| `:apps:androidApp:assembleDebug` | Passed |
+| `:apps:desktopApp:createDistributable` | Passed |
+| New Rust tests | None |
+| Kotlin JVM tests | 173 passed, 0 failed across `model` 3, `core-api` 1, `core-client` 50, `presentation` 46, and `ui` 73 |
+| New Kotlin tests | 4: `CoreHostTest.networkStateAndPeerEventsAreCollected`, `NexusAppControllerTest.aPushedNetworkStateUpdatesTheLoadedSnapshot`, `aPeerEventRefreshesStatusAndTheFirstPeerPage`, and `aPushedStateIsIgnoredBeforeTheFirstSnapshot` |
+| CycloneDX SBOM | 1,159 components (382 Rust, 777 Maven) |
+| Repository hygiene | Passed (405 files scanned) |
+
+The gate first failed at `:spotlessKotlinCheck` because one new test constant was
+misindented, then at `cargo deny` because RustSec published RUSTSEC-2026-0626
+for `snow 0.10.0` and crates.io yanked `pin-project-lite 0.2.17`. After the
+dependency updates and the indentation fix the same gate passed with no other
+code change.
+
+### Slice 9 gate (2026-12-01)
 
 | Check | Result |
 |---|---|
@@ -432,33 +531,32 @@ involved. The lock was moved back to the cached `sha2 0.11.1` with
 `cargo update -p sha2@0.11.2 --precise 0.11.1 --offline`; the policy was not
 relaxed.
 
-Dependency note: RustSec published RUSTSEC-2026-0620 during an earlier slice. It
-affects only the AVX-512 backend of `curve25519-dalek`. The direct 5.x copy was
-raised from 5.0.0 to 5.1.0. The remaining 4.1.3 copy is pinned by
-`libp2p 0.57.1 -> libp2p-noise 0.47 -> snow 0.10`, and no published libp2p or
-snow release moves it yet. This workspace builds with stable Rust for Windows
-x64 and Android arm64/x86_64 without an `avx512` backend `cfg` or
-`target-cpu=native`, so that backend cannot be selected. The scoped exception
-in `deny.toml` and `.cargo/audit.toml` records that reasoning and should be
-removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
+Dependency notes (slice 10): RustSec published RUSTSEC-2026-0626 for `snow`'s
+handshake rollback. `snow` was raised from 0.10.0 to 0.10.3, which also dropped
+the `curve25519-dalek` 4.1.3 copy from the graph, so the earlier
+RUSTSEC-2026-0620 exception was removed from `deny.toml` and
+`.cargo/audit.toml`. crates.io then yanked `pin-project-lite 0.2.17`, which the
+gate's `yanked = "deny"` policy rejected; the lock moved to 0.2.19. Neither
+change required a code edit or a relaxed policy.
 
-## 13. Not verified
+## 14. Not verified
 
 - The DPAPI path ran only on Windows 10 Pro 22H2, and the Android Keystore path
   only on an emulator image. Neither was exercised on Windows 11, a physical
   Android device, or an upgraded install.
 - No physical Android device, OS upgrade, Doze, sleep-wake, low-memory, or soak
   evidence. The Android run used one emulator image on one host.
-- No poor-network, mobile, IPv6, or network-change testing; networking stays
-  disabled in both shells.
+- No poor-network, mobile, IPv6, or network-change testing. Both shells ran on a
+  local machine or emulator with no bootstrap peer.
 - Identity backup, restore, reset, and profile editing are not implemented.
 - The identity status label reports only local availability. It does not imply
   that any network, publication, or transfer feature works.
 - The library does not test multi-gigabyte files, very large page counts, disk
   exhaustion during import, or files changing size while they are streamed.
-- Networking is disabled in both shells, so no publication was announced,
-  discovered, or fetched by a peer. The `announced = false` path is the only one
-  observed; the announced and provider-announced paths are not exercised.
+- No publication was announced, discovered, or fetched by a peer. Networking is
+  enabled, but the build ships no bootstrap peer or relay, so the
+  `announced = false` path is still the only one observed; the announced and
+  provider-announced paths are not exercised.
 - The Android publication flow ran only on the emulator; activity recreation,
   process death, and Keystore upgrades were not tested.
 - Very large descriptions, exactly-10 and over-limit tags, 32-byte tag
@@ -466,14 +564,18 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
 - Publishing a file, then unpublishing it, then re-importing the same bytes was
   not run end to end on a packaged build.
 - No peer, bootstrap connection, relay reservation, relay circuit, or reconnect
-  was observed against a running core. Both shells keep networking disabled, so
-  the only reachable status is `disabled` with no peer and no transfer.
-- Live `network.state` and `network.peer_event` streaming is not surfaced, so
-  state changes and peer churn were never rendered without a manual refresh.
-- Adding and removing bootstrap or relay entries was exercised by fakes and core
-  tests, not against a packaged core; persistence across restart was not checked.
+  was observed against a running core. Both shells now report a live listener,
+  but with no bootstrap peer or relay configured the reachable status is
+  `degraded` ("Listening") with 0 peers and no transfer.
+- `network.state` and `network.peer_event` are collected and applied, but no
+  real peer ever connected, so a peer event was never rendered from a live
+  connection. Peer churn, reconnect, and disconnect were exercised by fakes and
+  controller tests only.
+- Adding a bootstrap entry was exercised on the packaged Windows build and
+  persisted to `bootstrap.list`. Removing an entry, adding a relay, and
+  persistence across a restart were exercised by fakes and core tests only.
 - DHT queries, NAT probing, hole punching, direct upgrades, and relay fallback
-  never ran, because discovery and transfer stay off.
+  never ran, because no bootstrap peer or relay was available to reach.
 - Large peer lists near the 512-row controller cap, stale cursors while a peer
   disconnects, and a core that changes its peer count mid-listing were not
   exercised.
@@ -481,22 +583,22 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   not connected to the core and were not treated as real settings.
 - Only the initial verify-and-host action ran against a packaged core. Pausing,
   resuming, re-verifying, and removing a replica were not exercised through the
-  UI, and both shells keep networking disabled, so the reachable outcome is a
-  locally verified, unannounced replica.
+  UI. With no peer available, the reachable outcome is still a locally verified,
+  unannounced replica.
 - The metered-network and low-battery serving gates are covered by fakes and core
   tests. This build reports neither network type nor battery level, so neither
   gate can trigger through the UI.
-- Announcement, peer serving, and peer fetch were not exercised, because
-  discovery and transfer remain off.
+- Announcement, peer serving, and peer fetch were not exercised, because no peer
+  was reachable.
 - The hosting screen was not tested through activity recreation, process death,
   or an app restart.
 - Large replica counts (near the 500-row controller cap), stale cursors while a
   replica is removed, and a replica failing verification mid-listing were not
   exercised against a populated local index.
-- No real transfer was started, paused, resumed, cancelled, or removed. Both
-  shells keep networking disabled, so the core refuses a start with
-  `network_unavailable` and has no source peer to resume from. Progress events
-  were exercised by unit-level fakes, not by a live transfer.
+- No real transfer was started, paused, resumed, cancelled, or removed. The core
+  has no source peer, so a start still fails with `network_unavailable` and
+  there is nothing to resume from. Progress events were exercised by unit-level
+  fakes, not by a live transfer.
 - Multi-gigabyte downloads, disk exhaustion, corrupt chunks, source churn
   mid-transfer, and resume after process death were not exercised.
 - Explore is local-only, so remote discovery, provider failures, partial remote
@@ -506,8 +608,9 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
 - Very large summaries and tags, non-ASCII titles, and tombstoned records were
   not rendered in Explore on a packaged build.
 - Search is local-only in this build. Provider rows, remote coverage, provider
-  failures, and partial remote results were not exercised because networking is
-  disabled and the core has no provider to query.
+  failures, and partial remote results were not exercised: networking is on, but
+  no peer or provider was reachable, and the UI does not consume provider
+  fan-out events yet.
 - Large local indexes near the 20-row page size and 500-row controller cap,
   cursor behaviour while the index changes mid-listing, and ranking ties were
   not exercised against populated data.
@@ -526,20 +629,34 @@ removed once libp2p-noise moves to `curve25519-dalek >= 5.1.0`.
   same flow is not automatable through accessibility APIs or a headless driver.
 - Closed alpha or beta distribution, independent interoperability testing,
   public infrastructure, legal review, and owner approvals were not available.
-- The RUSTSEC-2026-0620 exception was assessed only against this workspace's
-  build settings. No owner or security review has approved it, and no
-  AVX-512-capable runtime was tested.
+- The RUSTSEC-2026-0626 fix was verified by the advisory database and the
+  workspace gate only. No interoperability or fuzz run exercised the new `snow`
+  release against a live peer.
+- Android networking was observed only on the MuMuPlayerGlobal emulator. The
+  first run failed because the DNS resolver had no `ndk-context`; after the fix
+  the same APK reported a listener and a real peer ID, including after a process
+  restart. A physical device, Doze/sleep-wake, and network change were not
+  tested.
+- The packaged Windows app does not exit after its window closes: the JVM stays
+  in `ApplicationShutdownHooks` waiting on AWT `ToolkitShutdown`, with no
+  `io.nexus` frames left and the core already closed. It reproduced with
+  networking both on and off, so it is not a networking regression. The cause is
+  unverified, and automation-only or environment-specific behaviour is not ruled
+  out.
 
-## 14. Next slice
+## 15. Next slice
 
-Slice 9 ran the packaged flow on Windows 10 and on an Android 15 emulator and
-found one release-blocking bug and a set of misleading copy. The bug is fixed
-and both platforms now create an identity, import, publish, explore, search,
-host, and read the core's disabled network status with real state.
+Slice 10 turned on the core's networking layer in both shells and wired its
+state and peer events into the UI. Both platforms now report a real listener,
+peer ID, transports, and listen addresses, and the copy tells the operator when
+no entry point is configured. The Android run exposed a real start failure
+(missing `ndk-context`) that the previous timeout hid; it is fixed and the same
+APK now listens.
 
-The profile screen, bandwidth limits, and storage quota are still sample data,
-and networking stays disabled in both shells. The remaining work is the honest
-list in section 13: production signing, real devices, Windows 11, poor networks,
-Doze and sleep-wake, soak and low-memory runs, closed alpha or beta,
-interoperability, public infrastructure, and owner review of the RUSTSEC
-exception.
+No bootstrap peer or relay ships with the build, so the network is listening but
+not connected. The remaining work is the honest list in section 14: bootstrap
+and relay infrastructure, provider fan-out in Search, a start entry point for
+downloads once a source peer exists, production signing, real devices, Windows
+11, poor networks, Doze and sleep-wake, soak and low-memory runs, closed alpha or
+beta, interoperability, public infrastructure, and a decision on the packaged
+close hang.
