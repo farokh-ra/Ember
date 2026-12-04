@@ -288,10 +288,10 @@ The script requires Node.js and npm on `PATH`, installs `agent-desktop@1.3.1`
 globally for the current user, and prints `agent-desktop status`. Re-running it
 is safe; use `-Force` to reinstall the same version.
 
-Compose Desktop windows expose no useful accessibility tree, so agent-desktop is
-most useful for the native surfaces around Ember, such as file pickers, dialogs,
-browsers, and the Windows shell. For Ember's own UI, prefer keyboard navigation
-and screenshots, and treat the app's test hooks and logs as the source of truth.
+Use agent-desktop for all desktop app control in this repository; do not add a
+second automation stack. Compose Desktop windows expose no useful accessibility
+tree, so use its keyboard and screenshot commands for Ember's own UI, and treat
+the app's test hooks and logs as the source of truth.
 
 ## 10. Troubleshooting
 
