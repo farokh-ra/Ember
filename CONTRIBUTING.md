@@ -23,6 +23,12 @@ Read these first:
 4. Open or claim an issue before large changes. Small documentation and test
    fixes may go straight to a pull request.
 
+Desktop automation is optional. If you drive desktop applications from an AI
+agent, install the pinned tool with `.\scripts\setup-agent-desktop.ps1` and read
+[AGENTS.md](AGENTS.md). See [optional desktop
+automation](docs/DEVELOPER_SETUP.md#9-optional-desktop-automation-with-agent-desktop)
+for details. It is not required to build or test Ember and never runs in CI.
+
 Do not upgrade Kotlin, Compose, Gradle, AGP, Rust, the NDK, or a runtime
 dependency as part of an unrelated change. Dependency updates are reviewed
 separately because they affect reproducibility, licenses, and native builds.
