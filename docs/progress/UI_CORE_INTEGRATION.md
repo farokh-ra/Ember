@@ -27,6 +27,7 @@ is disabled describe those earlier builds, not the current one.
 | 8 | Network status and settings from core state | Complete |
 | 9 | Packaged end-to-end flow on Windows, then Android | Complete |
 | 10 | Real networking, live network events, and honest fallback copy in both shells | Complete |
+| 11 | Two-node publish, lookup by ID, download, and library listing | Complete |
 
 ## 2. Slice 0: core lifecycle
 
@@ -473,7 +474,100 @@ Evidence:
 - No bootstrap peer or relay was available, so no connection, DHT bootstrap,
   relay reservation, announcement, discovery, or transfer was observed.
 
-## 13. Verification
+## 13. Slice 11: the two-node loop
+
+| Change | Location |
+|---|---|
+| `PublicationLookup` and `PublicationProvider`, plus the `local` flag on a decoded publication | `shared/core-api/.../Publication.kt` |
+| `CoreHost.lookup` over `publication.lookup` (0x0505, 30 s timeout), provider peers and `local` decoded from the record | `shared/core-client/.../CoreHost.kt` |
+| Remote publication details, lookup fallback, provider-aware download, and cached remote state in the controller | `shared/ui/.../NexusAppController.kt` |
+| "Open a shared file" card with 64-hex validation on Downloads | `shared/ui/.../screens/DownloadsScreen.kt` |
+| Remote mode on the details screen: network banner, providers, Download action | `shared/ui/.../screens/FileDetailsScreen.kt` |
+| `Enter`/`Space` keyboard activation helper applied to nav, status, and action rows | `shared/ui/.../components/Focus.kt`, `Navigation.kt`, `Status.kt`, `Surfaces.kt`, `NexusApp.kt` |
+| `dhtMode` native config serialised as `dht_mode` | `shared/core-client/.../NativeConfig.kt` |
+| A completed download now also appears in the library: `complete_download` adds a `local_import` ref and display name | `crates/nexus-store/src/store.rs`, `tests/storage.rs` |
+| Local two-node test hooks: `EMBER_DATA_ROOT`, `EMBER_STATUS_FILE`, `EMBER_COMMAND_FILE`, `EMBER_DHT_MODE` | `apps/desktopApp/.../Main.kt` |
+
+Behaviour:
+
+- Downloads accepts a publication ID and resolves it with `publication.lookup`.
+  The details screen then shows the signed title, size, and provider count, and
+  the Download action passes the known provider peer IDs to `download.start`.
+  Opening a record that is already local keeps the existing local-details view.
+- Distributed discovery is still not surfaced: manual ID entry is the only way
+  to open a publication from another device, and the screen says so.
+- `publication.lookup` returns the signed record and the provider set the DHT
+  knows. Both nodes must run with DHT `server`; a client-only node can resolve
+  records but cannot store the provider record that publishing creates.
+- A completed download previously kept the verified bytes but left them out of
+  the library, contradicting the screen copy. `complete_download` now records a
+  `local_import` ref and a display name in the same transaction that retains the
+  bytes, so the Library lists the file after verification.
+- Keyboard activation was added for the flow: Compose Desktop exposes no UI
+  Automation tree, so the packaged app was driven with Tab/Enter and verified by
+  screenshot and by the core database.
+- Two packaged instances keep separate data roots through `EMBER_DATA_ROOT`, so
+  node A and node B have independent identities, stores, and databases. The
+  status and command file hooks are test-only and are not used by the product.
+
+Evidence (packaged distributable, two instances on one Windows 10 host):
+
+| Step | Result |
+|---|---|
+| Node A peer ID | `12D3KooWM41mG8So3rzMdoLSFutAjaZzUUWUmNjoHAK7sk8fmmaH` |
+| Node B peer ID | `12D3KooWE1Bxkt7SAmRZ7RhUuTBvS9fiNq6ib6mALzn8vxH7NjF8` |
+| Connected peers | 1 on each node, one TCP connection, both DHT `server` |
+| Identity | Created on both nodes before publishing (`identity.handle` reported `READY`) |
+| File | `ember-proof-002640.txt`, 104 bytes, imported on A |
+| Content ID | `62dc91a8ca7b4bf956afbe2bc8d0f06a2a430cabdb0b9d19c1de0b80ecde7c14` |
+| Publish on A | `dbe049db…93ec75|announced=true|serving=true` |
+| Lookup on B | `found:Library proof note|12D3KooWM41…fmmaH` |
+| Download on B | Bytes stored and `contents.state=verified`; `retained_download` and `local_import` refs present |
+| Library on B | "1 imported file" with "Library proof note", 104 B, "Bytes verified", "Not published" |
+
+- The run used the distributable from `:apps:desktopApp:createDistributable`.
+  The UI was driven with Tab/Enter: Downloads → publication ID field → Open →
+  remote details ("Available now", 1 known provider) → Download. The UI returned
+  to Downloads with no stored transfers, and the Library listed the verified
+  file.
+- The native core had to be rebuilt for this run: the Gradle app task stages an
+  existing `nexus_core.dll` and does not compile Rust, so a stale DLL silently
+  omitted the library fix until `.\scripts\build-native.ps1 -Target Windows` was
+  run first.
+- Idle connections close after about 60 s and reconnect with backoff up to 60 s.
+  The lookup must run while the connection is up; this is existing network
+  behaviour, not new to this slice.
+
+## 14. Verification
+
+Local gate on 2026-12-04 (slice 11):
+
+| Check | Result |
+|---|---|
+| `.\scripts\build-native.ps1 -Target Windows -Configuration Release` | Passed: Windows DLL and C harness |
+| `.\scripts\build.ps1 -SkipNative -WithDependencyScan` | Passed |
+| Rust tests | 397 passed, 0 failed |
+| `cargo fmt`, `cargo clippy -D warnings`, `cargo deny`, `cargo audit` | Passed |
+| `spotlessCheck` and `detekt` | Passed |
+| `:apps:androidApp:assembleDebug` | Passed |
+| `:apps:desktopApp:createDistributable` | Passed |
+| New Rust tests | None; `data_005_partial_downloads_count_from_the_first_allocated_byte` now asserts the library ref and display name |
+| Kotlin JVM tests | 179 passed, 0 failed across `model` 3, `core-api` 1, `core-client` 50, `presentation` 46, and `ui` 79 |
+| New Kotlin tests | 6: lookup fallback, missing lookup, failed lookup, cached remote record (twice), and provider-aware download |
+| CycloneDX SBOM | 1,159 components (382 Rust, 777 Maven) |
+| Repository hygiene | Passed (406 files scanned) |
+
+The first gate run failed at `detekt` with `LongMethod` and
+`CyclomaticComplexMethod` for `main`, the command dispatcher, and
+`CoreHost.lookup`. The desktop test hooks moved to `DevHooks.kt`, the command
+dispatch was split out of the poll loop, and `lookup` was split into an
+await/outcome pair. The same gate then passed with no behaviour change.
+
+The second run failed at `:apps:desktopApp:compileKotlin` because the extracted
+file imported `PathImportSource`, which is an internal class in the desktop
+module, not a core-client type, and because `CoreHost.list` was ambiguous
+between the download and replica gateways. Removing the import and casting to
+`DownloadGateway` fixed both.
 
 Local gate on 2026-12-02 (slice 10):
 
@@ -539,7 +633,7 @@ RUSTSEC-2026-0620 exception was removed from `deny.toml` and
 gate's `yanked = "deny"` policy rejected; the lock moved to 0.2.19. Neither
 change required a code edit or a relaxed policy.
 
-## 14. Not verified
+## 15. Not verified
 
 - The DPAPI path ran only on Windows 10 Pro 22H2, and the Android Keystore path
   only on an emulator image. Neither was exercised on Windows 11, a physical
@@ -625,8 +719,9 @@ change required a code edit or a relaxed policy.
 - Windows evidence is Windows 10 Pro 22H2 only. Windows 11 was not run, and the
   Windows run used one 1600x900 display at 125% scaling.
 - The Compose Desktop main window exposes no UI Automation tree, so the desktop
-  run drove the content with synthetic pointer input at screen coordinates. The
-  same flow is not automatable through accessibility APIs or a headless driver.
+  build cannot be driven through accessibility APIs or a headless driver.
+  Slice 11 used Tab/Enter keyboard activation and screenshots instead; the
+  pointers-at-screen-coordinates route used in earlier slices was retired.
 - Closed alpha or beta distribution, independent interoperability testing,
   public infrastructure, legal review, and owner approvals were not available.
 - The RUSTSEC-2026-0626 fix was verified by the advisory database and the
@@ -643,8 +738,27 @@ change required a code edit or a relaxed policy.
   networking both on and off, so it is not a networking regression. The cause is
   unverified, and automation-only or environment-specific behaviour is not ruled
   out.
+- The two-node loop ran on one Windows 10 host over loopback TCP: both nodes were
+  on the same machine, on the same LAN-less setup, and the entry point was added
+  by the test command hook instead of the UI. A second physical device, a WAN
+  path, NAT traversal, relay reservation, and discovery without a manual ID were
+  not exercised.
+- The loop required DHT `server` on both nodes. A client-only network was not
+  exercised, and the product does not yet expose the DHT role.
+- The remote details screen showed one provider. Provider churn, a provider going
+  offline between lookup and download, partial provider sets, and source failure
+  mid-transfer were not exercised from the UI.
+- The open-by-ID field accepts a 64-hex publication ID only. Case variants,
+  whitespace, over-long input, and records that resolve to a tombstone were
+  checked by validation and unit tests only.
+- The keyboard flow was verified by screenshots and the core database on one
+  display at 125% scaling. Focus order is not covered by a UI test, so a layout
+  change that reorders Tab stops would not be caught automatically.
+- The library fix was verified with one small text file. Large files, a download
+  that completes after process restart, and a download whose verification fails
+  were not exercised through the new library path.
 
-## 15. Next slice
+## 16. Next slice
 
 Slice 10 turned on the core's networking layer in both shells and wired its
 state and peer events into the UI. Both platforms now report a real listener,
@@ -653,10 +767,16 @@ no entry point is configured. The Android run exposed a real start failure
 (missing `ndk-context`) that the previous timeout hid; it is fixed and the same
 APK now listens.
 
-No bootstrap peer or relay ships with the build, so the network is listening but
-not connected. The remaining work is the honest list in section 14: bootstrap
-and relay infrastructure, provider fan-out in Search, a start entry point for
-downloads once a source peer exists, production signing, real devices, Windows
-11, poor networks, Doze and sleep-wake, soak and low-memory runs, closed alpha or
-beta, interoperability, public infrastructure, and a decision on the packaged
-close hang.
+Slice 11 closed the loop across two independent packaged nodes: a publication
+created on one node was resolved by ID on the other, downloaded, verified, and
+listed in its library. The run also fixed a real store gap, because a completed
+download previously kept its bytes but never entered the library. Distributed
+discovery, provider fan-out in Search, and a normal entry point for downloads
+remain UI work.
+
+No bootstrap peer or relay ships with the build, so two nodes still need a
+manually wired entry point, and a public network needs bootstrap and relay
+infrastructure. The remaining work is the honest list in section 15: production
+signing, real devices, Windows 11, poor networks, Doze and sleep-wake, soak and
+low-memory runs, closed alpha or beta, interoperability, public infrastructure,
+and a decision on the packaged close hang.

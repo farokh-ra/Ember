@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.nexus.core.api.LocalPublication
+import io.nexus.core.api.PublicationProvider
 import io.nexus.presentation.PreviewNetworkState
 import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.content.previewContentState
@@ -72,8 +73,13 @@ public fun FileDetailsScreen(
     localError: String?,
     unpublishing: Boolean,
     unpublishFailed: Boolean,
+    remote: Boolean,
+    providers: List<PublicationProvider>,
+    downloading: Boolean,
+    downloadError: String?,
     onRetry: () -> Unit,
     onUnpublish: (String) -> Unit,
+    onDownload: () -> Unit,
     onOpenProfile: () -> Unit,
     onShowMessage: (String) -> Unit,
     onScenarioChange: (PreviewScenario) -> Unit,
@@ -90,8 +96,13 @@ public fun FileDetailsScreen(
             error = localError,
             unpublishing = unpublishing,
             unpublishFailed = unpublishFailed,
+            remote = remote,
+            providers = providers,
+            downloading = downloading,
+            downloadError = downloadError,
             onRetry = onRetry,
             onUnpublish = onUnpublish,
+            onDownload = onDownload,
             onBack = onBack,
             modifier = modifier,
         )
@@ -592,7 +603,7 @@ private fun previewReason(
         DemoPreviewReason.UNSUPPORTED_FORMAT -> strings.filePreviewReasonUnsupported
     }
 
-/** Real details for a signed publication owned by this device. */
+/** Real details for a signed publication, local or looked up on the network. */
 @Composable
 private fun LocalPublicationDetails(
     publicationId: String,
@@ -601,8 +612,13 @@ private fun LocalPublicationDetails(
     error: String?,
     unpublishing: Boolean,
     unpublishFailed: Boolean,
+    remote: Boolean,
+    providers: List<PublicationProvider>,
+    downloading: Boolean,
+    downloadError: String?,
     onRetry: () -> Unit,
     onUnpublish: (String) -> Unit,
+    onDownload: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier,
 ) {
@@ -644,15 +660,29 @@ private fun LocalPublicationDetails(
     NexusScreen(
         modifier = modifier,
         title = publication.title,
-        subtitle = "${strings.fileOwnedByYou} · ${strings.availabilityLocal}",
+        subtitle =
+            if (remote) {
+                "${strings.fileRemoteRecordTitle} · ${availabilityLabel(publication.availability, strings)}"
+            } else {
+                "${strings.fileOwnedByYou} · ${strings.availabilityLocal}"
+            },
         onBack = onBack,
     ) {
-        NexusInfoBanner(
-            title = strings.publishLocalOnlyTitle,
-            body = strings.publishLocalOnlyBody,
-            tone = StatusTone.INFO,
-            icon = NexusIcons.Lock,
-        )
+        if (remote) {
+            NexusInfoBanner(
+                title = strings.fileRemoteRecordTitle,
+                body = strings.fileRemoteRecordBody,
+                tone = StatusTone.INFO,
+                icon = NexusIcons.Globe,
+            )
+        } else {
+            NexusInfoBanner(
+                title = strings.publishLocalOnlyTitle,
+                body = strings.publishLocalOnlyBody,
+                tone = StatusTone.INFO,
+                icon = NexusIcons.Lock,
+            )
+        }
         if (publication.tombstoned) {
             NexusInfoBanner(
                 title = strings.fileUnpublishedWarning,
@@ -661,13 +691,21 @@ private fun LocalPublicationDetails(
                 icon = NexusIcons.Warning,
             )
         }
-        LocalAvailabilitySection(publication)
+        LocalAvailabilitySection(publication, remote)
         LocalActionsSection(
             publication = publication,
+            remote = remote,
+            providers = providers,
+            downloading = downloading,
+            downloadError = downloadError,
             unpublishing = unpublishing,
             unpublishFailed = unpublishFailed,
+            onDownload = onDownload,
             onUnpublish = { showUnpublishDialog = true },
         )
+        if (remote) {
+            RemoteProvidersSection(providers)
+        }
         LocalVerificationSection(publication)
         LocalPreviewSection(publication)
         LocalMetadataSection(publication)
@@ -693,7 +731,36 @@ private fun LocalPublicationDetails(
 }
 
 @Composable
-private fun LocalAvailabilitySection(publication: LocalPublication) {
+private fun RemoteProvidersSection(providers: List<PublicationProvider>) {
+    val strings = LocalNexusStrings.current
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        NexusSectionHeader(
+            title = strings.fileRemoteSourcesTitle,
+            subtitle = strings.sourceCount(providers.size),
+        )
+        if (providers.isEmpty()) {
+            Text(
+                text = strings.fileRemoteSourcesEmpty,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            providers.forEach { provider ->
+                NexusKeyValue(
+                    label = strings.networkPeerId,
+                    value = provider.peerId,
+                    monospace = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalAvailabilitySection(
+    publication: LocalPublication,
+    remote: Boolean,
+) {
     val strings = LocalNexusStrings.current
     NexusCard(modifier = Modifier.fillMaxWidth()) {
         NexusSectionHeader(title = strings.fileSectionAvailability)
@@ -712,7 +779,9 @@ private fun LocalAvailabilitySection(publication: LocalPublication) {
             if (publication.tombstoned) {
                 UnpublishedBadge()
             }
-            NexusTag(text = strings.fileOwnedByYou)
+            if (!remote) {
+                NexusTag(text = strings.fileOwnedByYou)
+            }
         }
         Text(
             text = availabilityDefinition(publication.availability, strings),
@@ -729,86 +798,110 @@ private fun LocalAvailabilitySection(publication: LocalPublication) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        NexusInfoBanner(
-            title = strings.publishDetailsNoSourcesTitle,
-            body = strings.publishDetailsNoSourcesBody,
-            tone = StatusTone.NEUTRAL,
-            icon = NexusIcons.Info,
-        )
+        if (!remote) {
+            NexusInfoBanner(
+                title = strings.publishDetailsNoSourcesTitle,
+                body = strings.publishDetailsNoSourcesBody,
+                tone = StatusTone.NEUTRAL,
+                icon = NexusIcons.Info,
+            )
+        }
     }
 }
 
 @Composable
 private fun LocalActionsSection(
     publication: LocalPublication,
+    remote: Boolean,
+    providers: List<PublicationProvider>,
+    downloading: Boolean,
+    downloadError: String?,
     unpublishing: Boolean,
     unpublishFailed: Boolean,
+    onDownload: () -> Unit,
     onUnpublish: () -> Unit,
 ) {
     val strings = LocalNexusStrings.current
+    val canDownload = remote && providers.isNotEmpty() && !downloading
     NexusCard(modifier = Modifier.fillMaxWidth()) {
         NexusSectionHeader(title = strings.fileSectionActions)
         NexusActionRow(
             title = strings.fileDownload,
-            subtitle = strings.fileDownloadUnavailable,
+            subtitle =
+                when {
+                    downloading -> strings.fileDownloadBusy
+                    remote && providers.isNotEmpty() -> strings.fileRemoteDownloadBody(providers.size)
+                    remote -> strings.fileRemoteDownloadUnavailable
+                    else -> strings.fileDownloadUnavailable
+                },
             icon = NexusIcons.Downloads,
-            enabled = false,
+            onClick = if (canDownload) onDownload else null,
+            enabled = canDownload,
         )
+        if (downloadError != null) {
+            Text(
+                text = strings.downloadsCommandFailed,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         NexusActionRow(
             title = strings.fileHost,
             subtitle = strings.fileHostUnavailable,
             icon = NexusIcons.Hosted,
             enabled = false,
         )
-        if (!publication.tombstoned) {
-            NexusActionRow(
-                title = strings.fileUnpublish,
-                subtitle =
-                    if (unpublishing) {
-                        strings.publishPublishing
-                    } else {
-                        strings.fileUnpublishDemo
-                    },
-                icon = NexusIcons.Trash,
-                onClick = onUnpublish,
-                enabled = !unpublishing,
-            )
-        } else {
-            NexusActionRow(
-                title = strings.fileUnpublish,
-                subtitle = strings.fileAlreadyUnpublished,
-                icon = NexusIcons.Trash,
-                enabled = false,
-            )
-        }
-        if (unpublishFailed) {
+        if (!remote) {
+            if (!publication.tombstoned) {
+                NexusActionRow(
+                    title = strings.fileUnpublish,
+                    subtitle =
+                        if (unpublishing) {
+                            strings.publishPublishing
+                        } else {
+                            strings.fileUnpublishDemo
+                        },
+                    icon = NexusIcons.Trash,
+                    onClick = onUnpublish,
+                    enabled = !unpublishing,
+                )
+            } else {
+                NexusActionRow(
+                    title = strings.fileUnpublish,
+                    subtitle = strings.fileAlreadyUnpublished,
+                    icon = NexusIcons.Trash,
+                    enabled = false,
+                )
+            }
+            if (unpublishFailed) {
+                Text(
+                    text = strings.publishFailed,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            NexusSectionHeader(title = strings.fileUnpublishLimitsTitle)
             Text(
-                text = strings.publishFailed,
+                text = strings.fileUnpublishLimitsBody,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "• ${strings.fileUnpublishStopsServing}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "• ${strings.fileUnpublishRetainsLocal}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "• ${strings.fileUnpublishNotGlobal}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        NexusSectionHeader(title = strings.fileUnpublishLimitsTitle)
-        Text(
-            text = strings.fileUnpublishLimitsBody,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = "• ${strings.fileUnpublishStopsServing}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = "• ${strings.fileUnpublishRetainsLocal}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = "• ${strings.fileUnpublishNotGlobal}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

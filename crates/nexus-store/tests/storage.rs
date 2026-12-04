@@ -343,7 +343,16 @@ fn data_005_partial_downloads_count_from_the_first_allocated_byte() {
     let completed = store.complete_download("download-001").expect("complete download");
     assert_eq!(completed.content_id, content);
     assert_eq!(store.usage().expect("usage").total_bytes(), 8);
-    assert_eq!(store.reference_count(&content).expect("references"), 1);
+    assert_eq!(
+        store.reference_count(&content).expect("references"),
+        2,
+        "retained download plus local import"
+    );
+    let imports = store.local_imports(None, 10).expect("imports");
+    assert_eq!(imports.len(), 1);
+    assert_eq!(imports[0].content_id, content);
+    assert_eq!(imports[0].display_name, "partial.bin");
+    assert_eq!(imports[0].size_bytes, 8);
 }
 
 #[test]

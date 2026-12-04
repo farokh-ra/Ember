@@ -12,6 +12,13 @@ public data class NativeConfig(
     public val logLevel: String = "info",
     /** Whether networking starts with the core. */
     public val networkEnabled: Boolean = false,
+    /**
+     * DHT role: `client` asks peers for records, `server` stores and serves them.
+     *
+     * A client cannot publish records into a network that has no server, so an
+     * operator node must run as a server. Defaults to `client`.
+     */
+    public val dhtMode: String = "client",
     /** Managed storage quota in bytes. */
     public val quotaBytes: ULong = DEFAULT_QUOTA_BYTES,
     /** Whether `test.*` debug methods are exposed. */
@@ -27,6 +34,7 @@ public data class NativeConfig(
                 "locale" to CborValue.Text(locale),
                 "log_level" to CborValue.Text(logLevel),
                 "network_enabled" to CborValue.Bool(networkEnabled),
+                "dht_mode" to CborValue.Text(dhtMode),
                 "quota_bytes" to CborValue.Unsigned(quotaBytes),
                 "enable_test_methods" to CborValue.Bool(enableTestMethods),
             ),
