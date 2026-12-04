@@ -189,6 +189,7 @@ private fun SideRailAction(
                 .fillMaxWidth()
                 .heightIn(min = NexusSizes.minimumTouchTarget)
                 .nexusFocusRing(shape)
+                .nexusKeyActivation(onClick)
                 .clickable(
                     role = Role.Button,
                     onClick = onClick,

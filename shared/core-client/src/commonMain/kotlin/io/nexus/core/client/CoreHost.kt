@@ -48,8 +48,10 @@ import io.nexus.core.api.NetworkStatus
 import io.nexus.core.api.PublicationAvailability
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublicationGateway
+import io.nexus.core.api.PublicationLookup
 import io.nexus.core.api.PublicationPage
 import io.nexus.core.api.PublicationPreview
+import io.nexus.core.api.PublicationProvider
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.ReplicaEvent
@@ -855,6 +857,87 @@ public class CoreHost(
     }
 
     /**
+     * Looks one publication up through the network.
+     *
+     * The core answers from its cache or the DHT and emits one terminal event.
+     * A missing record is reported as [PublicationLookup.Missing], not an error.
+     */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
+    override suspend fun lookup(publicationId: String): PublicationLookup {
+        val current = client ?: return PublicationLookup.Failed(CORE_UNAVAILABLE)
+        return try {
+            val accepted =
+                invoke(
+                    PUBLICATION_LOOKUP_METHOD_ID,
+                    CborValue.textMap("publication_id" to CborValue.Text(publicationId)),
+                )
+            val opId = accepted.unsigned("op_id")
+            if (opId == null) {
+                PublicationLookup.Failed("malformed_response")
+            } else {
+                awaitLookup(current, opId)
+            }
+        } catch (error: NexusException) {
+            PublicationLookup.Failed(describe(error))
+        } catch (error: IllegalStateException) {
+            PublicationLookup.Failed(CORE_UNAVAILABLE)
+        }
+    }
+
+    private suspend fun awaitLookup(
+        current: NativeCoreClient,
+        opId: Long,
+    ): PublicationLookup {
+        val event =
+            withTimeoutOrNull(PUBLICATION_LOOKUP_TIMEOUT_MS) {
+                current.nativeEvents.first { candidate ->
+                    candidate.opId == opId &&
+                        candidate.type in LOOKUP_TERMINAL_EVENTS
+                }
+            }
+        return if (event == null) PublicationLookup.Failed("lookup_timeout") else lookupOutcome(event)
+    }
+
+    private fun lookupOutcome(event: NativeEvent): PublicationLookup =
+        when (event.type) {
+            LOOKUP_CANCELLED_EVENT -> PublicationLookup.Failed("lookup_cancelled")
+            LOOKUP_FAILED_EVENT -> PublicationLookup.Failed(event.data.errorCode() ?: "lookup_failed")
+            else -> foundLookup(event.data)
+        }
+
+    private fun foundLookup(data: CborValue): PublicationLookup {
+        if (data.boolean("found") != true) {
+            return PublicationLookup.Missing(data.errorCode())
+        }
+        val record = decodePublication(data.mapGet("record"))
+        return if (record == null) {
+            PublicationLookup.Failed("malformed_response")
+        } else {
+            PublicationLookup.Found(
+                publication = record,
+                providers = decodeProviders(data.mapGet("providers")),
+                source = data.text("source") ?: "network",
+                stale = data.boolean("stale") ?: false,
+                conflict = data.boolean("conflict") ?: false,
+            )
+        }
+    }
+
+    private fun decodeProviders(value: CborValue?): List<PublicationProvider> =
+        (value as? CborValue.Array)
+            ?.values
+            .orEmpty()
+            .mapNotNull { entry ->
+                val peerId = entry.text("peer_id") ?: return@mapNotNull null
+                val addresses =
+                    (entry.mapGet("addresses") as? CborValue.Array)
+                        ?.values
+                        .orEmpty()
+                        .mapNotNull { it.asText() }
+                PublicationProvider(peerId = peerId, addresses = addresses)
+            }
+
+    /**
      * Signs and stores a publication for an already imported content ID.
      *
      * The core stores the record and starts serving locally before it tries the
@@ -983,6 +1066,7 @@ public class CoreHost(
             availability = PublicationAvailability.fromWire(value.text("availability")),
             signatureVerified = value.boolean("signature_verified") ?: false,
             preview = preview,
+            local = value.boolean("local") ?: true,
         )
     }
 
@@ -1830,6 +1914,9 @@ public class CoreHost(
         /** `publication.list_local` method ID. */
         public const val PUBLICATION_LIST_METHOD_ID: Int = 0x0504
 
+        /** `publication.lookup` method ID. */
+        public const val PUBLICATION_LOOKUP_METHOD_ID: Int = 0x0505
+
         /** Largest page the core accepts for `publication.list_local`. */
         public const val MAX_PUBLICATION_LIMIT: Int = 100
 
@@ -1939,8 +2026,14 @@ public class CoreHost(
         public const val MAX_IMPORT_BYTES: Long = 4L * 1024L * 1024L * 1024L
 
         private const val PUBLICATION_EVENT_TIMEOUT_MS: Long = 10_000L
+        private const val PUBLICATION_LOOKUP_TIMEOUT_MS: Long = 30_000L
         private const val PUBLISHED_EVENT: String = "publication.published"
         private const val UNPUBLISHED_EVENT: String = "publication.unpublished"
+        private const val LOOKUP_COMPLETED_EVENT: String = "publication.lookup_completed"
+        private const val LOOKUP_FAILED_EVENT: String = "publication.lookup_failed"
+        private const val LOOKUP_CANCELLED_EVENT: String = "publication.lookup_cancelled"
+        private val LOOKUP_TERMINAL_EVENTS: Set<String> =
+            setOf(LOOKUP_COMPLETED_EVENT, LOOKUP_FAILED_EVENT, LOOKUP_CANCELLED_EVENT)
         private const val NOT_FOUND: String = "not_found"
         private const val CORE_UNAVAILABLE: String = "core_unavailable"
         private const val IDENTITY_READY_EVENT: String = "identity.ready"

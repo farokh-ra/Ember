@@ -49,8 +49,10 @@ import io.nexus.core.api.NetworkStatus
 import io.nexus.core.api.PublicationAvailability
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublicationGateway
+import io.nexus.core.api.PublicationLookup
 import io.nexus.core.api.PublicationPage
 import io.nexus.core.api.PublicationPreview
+import io.nexus.core.api.PublicationProvider
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.ReplicaEvent
@@ -432,6 +434,147 @@ class NexusAppControllerTest {
         }
 
     @Test
+    fun openPublicationFallsBackToANetworkLookup() =
+        runBlocking {
+            val provider =
+                PublicationProvider(peerId = "12D3KooWProvider", addresses = listOf("/ip4/127.0.0.1/tcp/4001"))
+            val gateway =
+                FakePublicationGateway(
+                    lookupResult =
+                        PublicationLookup.Found(
+                            publication = localPublication("remote"),
+                            providers = listOf(provider),
+                            source = "network",
+                            stale = false,
+                            conflict = false,
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), publicationGateway = gateway)
+
+            controller.openPublication("remote")
+
+            assertEquals("remote", controller.publicationDetails?.publicationId)
+            assertTrue(controller.publicationDetailsRemote)
+            assertEquals(listOf(provider), controller.publicationDetailsProviders)
+            assertNull(controller.publicationDetailsError)
+            assertFalse(controller.publicationDetailsLoading)
+            assertEquals(1, gateway.lookupCalls)
+        }
+
+    @Test
+    fun openPublicationReportsAMissingLookup() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    publicationGateway = FakePublicationGateway(lookupResult = PublicationLookup.Missing()),
+                )
+
+            controller.openPublication("unknown")
+
+            assertNull(controller.publicationDetails)
+            assertFalse(controller.publicationDetailsRemote)
+            assertEquals("not_found", controller.publicationDetailsError)
+        }
+
+    @Test
+    fun openPublicationReportsALookupFailure() =
+        runBlocking {
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    publicationGateway = FakePublicationGateway(lookupResult = PublicationLookup.Failed("offline")),
+                )
+
+            controller.openPublication("unknown")
+
+            assertEquals("publication_unavailable", controller.publicationDetailsError)
+        }
+
+    @Test
+    fun aCachedRemoteRecordOpensAsRemoteAndKeepsItsProviders() =
+        runBlocking {
+            val cached = localPublication("remote").copy(local = false)
+            val provider = PublicationProvider("peer-a", emptyList())
+            val gateway =
+                FakePublicationGateway(
+                    detail = cached,
+                    lookupResult =
+                        PublicationLookup.Found(
+                            publication = cached,
+                            providers = listOf(provider),
+                            source = "network",
+                            stale = false,
+                            conflict = false,
+                        ),
+                )
+            val controller = NexusAppController(InMemoryThemeStore(), publicationGateway = gateway)
+
+            controller.openPublication("remote")
+
+            assertTrue(controller.publicationDetailsRemote)
+            assertEquals(listOf(provider), controller.publicationDetailsProviders)
+            assertEquals(1, gateway.lookupCalls)
+        }
+
+    @Test
+    fun aCachedRemoteRecordStaysVisibleWhenTheLookupFails() =
+        runBlocking {
+            val cached = localPublication("remote").copy(local = false)
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    publicationGateway =
+                        FakePublicationGateway(
+                            detail = cached,
+                            lookupResult = PublicationLookup.Failed("offline"),
+                        ),
+                )
+
+            controller.openPublication("remote")
+
+            assertEquals(cached, controller.publicationDetails)
+            assertTrue(controller.publicationDetailsRemote)
+            assertTrue(controller.publicationDetailsProviders.isEmpty())
+            assertNull(controller.publicationDetailsError)
+        }
+
+    @Test
+    fun downloadingAnOpenRemotePublicationUsesEveryProviderPeer() =
+        runBlocking {
+            val gateway =
+                FakePublicationGateway(
+                    lookupResult =
+                        PublicationLookup.Found(
+                            publication = localPublication("remote"),
+                            providers =
+                                listOf(
+                                    PublicationProvider("peer-a", emptyList()),
+                                    PublicationProvider("peer-b", emptyList()),
+                                ),
+                            source = "network",
+                            stale = false,
+                            conflict = false,
+                        ),
+                )
+            val downloads = FakeDownloadGateway()
+            val controller =
+                NexusAppController(
+                    InMemoryThemeStore(),
+                    publicationGateway = gateway,
+                    downloadGateway = downloads,
+                )
+
+            controller.openPublication("remote")
+            val result = controller.downloadOpenPublication("remote")
+
+            assertTrue(result is DownloadResult.Done)
+            assertEquals(listOf("peer-a", "peer-b"), downloads.lastSources)
+            assertFalse(controller.publicationDownloading)
+            assertNull(controller.publicationDownloadError)
+        }
+
+    @Test
     fun exploreLoadsEveryPageAndKeepsCoverage() =
         runBlocking {
             val gateway =
@@ -794,7 +937,11 @@ class NexusAppControllerTest {
             val controller =
                 NexusAppController(
                     InMemoryThemeStore(),
-                    publicationGateway = FakePublicationGateway(detail = null),
+                    publicationGateway =
+                        FakePublicationGateway(
+                            detail = null,
+                            lookupResult = PublicationLookup.Missing(),
+                        ),
                 )
 
             controller.openPublication("missing")
@@ -1153,12 +1300,15 @@ class NexusAppControllerTest {
             ),
         private val failListing: Boolean = false,
         private val detail: LocalPublication? = null,
+        private val lookupResult: PublicationLookup = PublicationLookup.Failed("unsupported"),
     ) : PublicationGateway {
         var listCalls: Int = 0
             private set
         var publishCalls: Int = 0
             private set
         var unpublishCalls: Int = 0
+            private set
+        var lookupCalls: Int = 0
             private set
         var lastRequest: PublishRequest? = null
             private set
@@ -1178,6 +1328,11 @@ class NexusAppControllerTest {
         }
 
         override suspend fun publication(publicationId: String): LocalPublication? = detail
+
+        override suspend fun lookup(publicationId: String): PublicationLookup {
+            lookupCalls++
+            return lookupResult
+        }
 
         override suspend fun publish(request: PublishRequest): PublishResult {
             publishCalls++
@@ -1360,6 +1515,9 @@ class NexusAppControllerTest {
         var lastCommand: String? = null
             private set
 
+        var lastSources: List<String> = emptyList()
+            private set
+
         override suspend fun list(
             state: DownloadState?,
             cursor: String?,
@@ -1380,6 +1538,7 @@ class NexusAppControllerTest {
             downloadId: String?,
         ): DownloadResult {
             lastCommand = "start"
+            lastSources = sources
             return commandResult
         }
 

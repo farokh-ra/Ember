@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ import io.nexus.ui.components.NexusCard
 import io.nexus.ui.components.NexusConfirmDialog
 import io.nexus.ui.components.NexusDangerButton
 import io.nexus.ui.components.NexusInfoBanner
+import io.nexus.ui.components.NexusPrimaryButton
 import io.nexus.ui.components.NexusScreen
 import io.nexus.ui.components.NexusSecondaryButton
 import io.nexus.ui.components.NexusSectionHeader
@@ -44,6 +46,14 @@ import io.nexus.ui.theme.NexusSpacing
 import kotlin.math.roundToInt
 
 private const val PERCENT_SCALE: Float = 100f
+
+private const val PUBLICATION_ID_LENGTH: Int = 64
+
+/** True when the text can be a publication ID: 64 hexadecimal characters. */
+private fun isPublicationId(text: String): Boolean =
+    text.length == PUBLICATION_ID_LENGTH && text.all { character -> character.isHexDigit() }
+
+private fun Char.isHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
 
 /** Stored transfers reported by the core, with local-only recovery controls. */
 @Composable
@@ -60,11 +70,13 @@ public fun DownloadsScreen(
     onCancel: (String) -> Unit,
     onRemove: (String) -> Unit,
     onRetry: () -> Unit,
+    onOpenPublicationId: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalNexusStrings.current
     var pendingCancel by remember { mutableStateOf<DownloadRecord?>(null) }
     var pendingRemove by remember { mutableStateOf<DownloadRecord?>(null) }
+    var publicationId by remember { mutableStateOf("") }
 
     NexusScreen(
         modifier = modifier,
@@ -77,6 +89,25 @@ public fun DownloadsScreen(
             tone = StatusTone.CAUTION,
             icon = NexusIcons.Info,
         )
+        NexusCard(modifier = Modifier.fillMaxWidth()) {
+            NexusSectionHeader(
+                title = strings.downloadsOpenByIdTitle,
+                subtitle = strings.downloadsOpenByIdBody,
+            )
+            OutlinedTextField(
+                modifier = Modifier.fillMaxWidth(),
+                value = publicationId,
+                onValueChange = { publicationId = it.trim() },
+                label = { Text(strings.downloadsOpenByIdLabel) },
+                placeholder = { Text(strings.downloadsOpenByIdHint) },
+                singleLine = true,
+            )
+            NexusPrimaryButton(
+                text = strings.downloadsOpenByIdAction,
+                onClick = { onOpenPublicationId(publicationId) },
+                enabled = coreReady && isPublicationId(publicationId),
+            )
+        }
         when {
             !coreReady -> {
                 ContentStatePanel(
