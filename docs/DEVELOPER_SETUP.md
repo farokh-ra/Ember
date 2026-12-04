@@ -268,7 +268,32 @@ Do not commit `local.properties`; it is machine-specific and ignored.
   PowerShell and batch files. Do not disable `core.autocrlf=false` in this
   repository.
 
-## 9. Troubleshooting
+## 9. Optional: desktop automation with agent-desktop
+
+[`agent-desktop`](https://github.com/vercel-labs/agent-desktop) is optional,
+developer-only tooling that lets an AI coding agent inspect and operate desktop
+applications through native accessibility trees. It is not an Ember dependency:
+the build, tests, Android app, Windows installer, and release artifacts do not
+use it, and it never runs in CI because CI runners have no interactive desktop.
+
+OpenCode loads it as an MCP server from [`opencode.json`](../opencode.json). The
+agent-facing workflow and safety rules live in [`AGENTS.md`](../AGENTS.md).
+Install or verify the pinned version with:
+
+```powershell
+.\scripts\setup-agent-desktop.ps1
+```
+
+The script requires Node.js and npm on `PATH`, installs `agent-desktop@1.3.1`
+globally for the current user, and prints `agent-desktop status`. Re-running it
+is safe; use `-Force` to reinstall the same version.
+
+Compose Desktop windows expose no useful accessibility tree, so agent-desktop is
+most useful for the native surfaces around Ember, such as file pickers, dialogs,
+browsers, and the Windows shell. For Ember's own UI, prefer keyboard navigation
+and screenshots, and treat the app's test hooks and logs as the source of truth.
+
+## 10. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
@@ -289,7 +314,7 @@ Do not commit `local.properties`; it is machine-specific and ignored.
 | Corporate proxy blocks downloads | Configure `HTTPS_PROXY` and `NO_PROXY` for the shell before running setup. Checksums still apply. |
 | Clean-checkout script clones old code | It clones committed `HEAD`. Commit the intended changes first, or pass `-Ref <commit>`. |
 
-## 10. Security and local state
+## 11. Security and local state
 
 - `local.properties`, `.gradle`, `build`, `target`, keystores, signing
   properties, and `.env` files are ignored.
@@ -301,7 +326,7 @@ Do not commit `local.properties`; it is machine-specific and ignored.
   for forbidden file types and common credential patterns. It runs locally and
   in CI.
 
-## 11. Getting help
+## 12. Getting help
 
 If setup still fails, collect:
 
