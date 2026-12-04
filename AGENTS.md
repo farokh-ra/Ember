@@ -47,7 +47,15 @@ Use `agent-desktop <command> --help` for flags instead of guessing.
 
 ### Installation
 
-`agent-desktop` is installed globally, currently version `1.3.1`, which ships a native Windows x64 binary:
+Install or verify the pinned version with the repository script:
+
+```powershell
+.\scripts\setup-agent-desktop.ps1
+```
+
+It requires Node.js and npm, installs globally for the current user, and reports
+`agent-desktop status`. Re-running it is safe; use `-Force` to reinstall the same
+version. The equivalent manual command is:
 
 ```powershell
 npm install --global --allow-scripts=agent-desktop agent-desktop@1.3.1
