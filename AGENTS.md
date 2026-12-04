@@ -8,6 +8,12 @@ This repository uses [`agent-desktop`](https://github.com/vercel-labs/agent-desk
 desktop applications through native accessibility trees. It is a tool, not an agent: it has no model and makes
 no decisions. The observe, act, and verify loop belongs to you.
 
+**Use `agent-desktop` for every desktop interaction.** Launch, focus, resize, type, send keys, click, take
+screenshots, and close applications only through its MCP tools (`desktop_*`) or CLI. Do not add a parallel
+automation stack: no PowerShell `SendKeys`, AutoHotkey, pyautogui, Win32 message injection, or standalone
+screenshot-and-click scripts. If a headless action fails, take a fresh snapshot or report the limitation; do not
+switch to another input mechanism. If `agent-desktop` cannot perform the action, stop and say so.
+
 OpenCode starts it as the `agent-desktop` MCP server from `opencode.json` (`agent-desktop mcp` over stdio).
 Other harnesses can call the `agent-desktop` CLI directly. MCP tools are named `desktop_<command>`; for example,
 `desktop_snapshot` is the `snapshot` command, with CLI flags passed as object fields.
@@ -29,6 +35,9 @@ Use `agent-desktop <command> --help` for flags instead of guessing.
   already have landed.
 - Prefer headless semantic actions. Use `--headed` (physical input, focus, cursor) only when the user explicitly
   permits it. Never switch to headed mode to recover from a headless failure.
+- Compose Desktop windows expose no useful accessibility tree. Drive them with `agent-desktop`'s `press`,
+  `screenshot`, and window commands, and say when a keyboard fallback is in use. Do not reach for an external
+  automation library.
 - On Windows, quote every ref in PowerShell: `agent-desktop click '@s8f3k2p9:e1'`. A bare `@token` is the
   splatting operator and the argument disappears before the binary sees it.
 - If PowerShell blocks the npm shim, call `agent-desktop.cmd` or use the MCP tools, which do not run through
