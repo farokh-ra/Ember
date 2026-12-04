@@ -1,6 +1,5 @@
 package io.nexus.desktop
 
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.input.key.Key
@@ -22,7 +21,6 @@ import io.nexus.ui.theme.PreferencesThemeStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import java.awt.Dimension
 import java.nio.file.Path
 
@@ -47,18 +45,20 @@ fun main() =
                             // Networking is on: the core owns the listeners,
                             // discovery, and peer state, and the UI reports it.
                             networkEnabled = true,
+                            // Test hook: let a local operator node store DHT
+                            // records. Clients cannot publish into a network
+                            // that has no server.
+                            dhtMode =
+                                System
+                                    .getenv("EMBER_DHT_MODE")
+                                    ?.takeIf { mode -> mode.isNotBlank() }
+                                    ?: "client",
                         ),
                     secretStore = DpapiSecretStore(dataRoot),
                     scope = coreScope,
                 )
             }
-        LaunchedEffect(coreHost) { coreHost.start() }
-        DisposableEffect(coreHost) {
-            onDispose {
-                coreHost.close()
-                coreScope.cancel()
-            }
-        }
+        CoreLifecycleHook(coreHost, coreScope)
         val controller = remember(coreHost) { desktopController(themeStore, coreHost) }
         val importPicker = remember { DesktopImportPicker() }
 
@@ -113,8 +113,20 @@ private fun desktopController(
  * Absolute per-user data root shared by the core database, content store, and
  * sealed local secret. `ARCHITECTURE.md` reserves `%LOCALAPPDATA%\Ember\data`,
  * which MSI upgrades preserve.
+ *
+ * `EMBER_DATA_ROOT` overrides the root so two instances can run as independent
+ * peers for local network testing. It is a test hook, not a supported way to
+ * relocate user data.
  */
 private fun desktopDataRoot(): String {
+    val override = System.getenv("EMBER_DATA_ROOT")
+    if (!override.isNullOrBlank()) {
+        return Path
+            .of(override)
+            .toAbsolutePath()
+            .normalize()
+            .toString()
+    }
     val localAppData = System.getenv("LOCALAPPDATA")
     val base =
         if (!localAppData.isNullOrBlank()) {

@@ -34,6 +34,8 @@ import io.nexus.core.api.NetworkPeer
 import io.nexus.core.api.NetworkStatus
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublicationGateway
+import io.nexus.core.api.PublicationLookup
+import io.nexus.core.api.PublicationProvider
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.ReplicaEvent
@@ -386,6 +388,22 @@ public class NexusAppController(
 
     /** Short reason the requested publication could not be read, or null. */
     public var publicationDetailsError: String? by mutableStateOf(null)
+        private set
+
+    /** True when the details record came from the network instead of local storage. */
+    public var publicationDetailsRemote: Boolean by mutableStateOf(false)
+        private set
+
+    /** Peers that advertised the details record's content, empty for local records. */
+    public var publicationDetailsProviders: List<PublicationProvider> by mutableStateOf(emptyList())
+        private set
+
+    /** True while one publication download request is in flight. */
+    public var publicationDownloading: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short reason the last publication download failed, or null. */
+    public var publicationDownloadError: String? by mutableStateOf(null)
         private set
 
     /** True while a withdrawal request is in flight. */
@@ -1546,28 +1564,88 @@ public class NexusAppController(
         }
     }
 
-    /** Reads one stored publication for the details screen. */
+    /**
+     * Reads one publication for the details screen.
+     *
+     * A record this device signed opens from local storage. Anything else is
+     * looked up on the network so a peer's publication can be opened and
+     * downloaded; [publicationDetailsProviders] then lists the peers that
+     * advertised the content. A record cached by an earlier lookup is shown as
+     * remote even when the network is unreachable now.
+     */
     @Suppress("TooGenericExceptionCaught")
     public suspend fun openPublication(publicationId: String) {
+        publicationDetails = null
+        publicationDetailsProviders = emptyList()
+        publicationDetailsRemote = false
+        publicationDownloadError = null
         val gateway = publicationGateway
         if (gateway == null) {
-            publicationDetails = null
             publicationDetailsError = "core_unavailable"
             return
         }
         publicationDetailsLoading = true
         publicationDetailsError = null
         try {
-            val record = gateway.publication(publicationId)
-            publicationDetails = record
-            if (record == null) {
-                publicationDetailsError = "not_found"
+            val cached = gateway.publication(publicationId)
+            if (cached != null && cached.local) {
+                publicationDetails = cached
+                return
+            }
+            when (val lookup = gateway.lookup(publicationId)) {
+                is PublicationLookup.Found -> {
+                    publicationDetails = lookup.publication
+                    publicationDetailsProviders = lookup.providers
+                    publicationDetailsRemote = true
+                }
+
+                is PublicationLookup.Missing -> {
+                    if (cached == null) {
+                        publicationDetailsError = "not_found"
+                    } else {
+                        publicationDetails = cached
+                        publicationDetailsRemote = true
+                    }
+                }
+
+                is PublicationLookup.Failed -> {
+                    if (cached == null) {
+                        publicationDetailsError = "publication_unavailable"
+                    } else {
+                        publicationDetails = cached
+                        publicationDetailsRemote = true
+                    }
+                }
             }
         } catch (_: Exception) {
             publicationDetails = null
             publicationDetailsError = "publication_unavailable"
         } finally {
             publicationDetailsLoading = false
+        }
+    }
+
+    /**
+     * Starts a download for the open remote publication from its known providers.
+     *
+     * The core needs a running network and a connected source, so a failure is
+     * reported in [publicationDownloadError] and creates no row.
+     */
+    public suspend fun downloadOpenPublication(publicationId: String): DownloadResult {
+        publicationDownloading = true
+        publicationDownloadError = null
+        try {
+            val result =
+                startDownload(
+                    publicationId = publicationId,
+                    sources = publicationDetailsProviders.map { provider -> provider.peerId },
+                )
+            if (result is DownloadResult.Failed) {
+                publicationDownloadError = result.detail
+            }
+            return result
+        } finally {
+            publicationDownloading = false
         }
     }
 

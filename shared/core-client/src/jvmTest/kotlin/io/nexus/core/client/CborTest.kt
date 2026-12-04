@@ -90,6 +90,7 @@ class CborTest {
                 locale = "en-US",
                 logLevel = "debug",
                 networkEnabled = false,
+                dhtMode = "server",
                 quotaBytes = 10uL * 1024uL * 1024uL * 1024uL,
                 enableTestMethods = true,
             )
@@ -100,6 +101,7 @@ class CborTest {
         assertEquals("en-US", (decoded.mapGet("locale") as CborValue.Text).value)
         assertEquals("debug", (decoded.mapGet("log_level") as CborValue.Text).value)
         assertEquals(false, (decoded.mapGet("network_enabled") as CborValue.Bool).value)
+        assertEquals("server", (decoded.mapGet("dht_mode") as CborValue.Text).value)
         assertEquals(true, (decoded.mapGet("enable_test_methods") as CborValue.Bool).value)
         assertTrue((decoded.mapGet("quota_bytes") as CborValue.Unsigned).value > 0uL)
     }

@@ -284,6 +284,13 @@ public interface NexusStrings {
     public val fileGlobalNote: String
     public val fileDownload: String
     public val fileDownloadUnavailable: String
+    public val fileDownloadBusy: String
+    public val fileRemoteRecordTitle: String
+    public val fileRemoteRecordBody: String
+    public val fileRemoteSourcesTitle: String
+    public val fileRemoteSourcesEmpty: String
+    public val fileRemoteDownloadUnavailable: String
+    public val fileRemoteDownloadBody: (Int) -> String
     public val fileHost: String
     public val fileHostUnavailable: String
     public val fileHostExplain: String
@@ -507,6 +514,11 @@ public interface NexusStrings {
     public val downloadsRemoveDialogBody: String
     public val downloadsRemoveDialogConfirm: String
     public val downloadsCommandFailed: String
+    public val downloadsOpenByIdTitle: String
+    public val downloadsOpenByIdBody: String
+    public val downloadsOpenByIdLabel: String
+    public val downloadsOpenByIdAction: String
+    public val downloadsOpenByIdHint: String
 
     // Hosted files.
     public val hostedTitle: String
@@ -1121,6 +1133,19 @@ public object EnglishNexusStrings : NexusStrings {
         "Global network status is separate from this file's availability."
     override val fileDownload: String = "Download"
     override val fileDownloadUnavailable: String = "Downloads are not active in this preview."
+    override val fileDownloadBusy: String = "Starting download…"
+    override val fileRemoteRecordTitle: String = "Remote record"
+    override val fileRemoteRecordBody: String =
+        "This signed record came from the network. Downloading needs at least one provider that serves the " +
+            "content and a connected peer."
+    override val fileRemoteSourcesTitle: String = "Known providers"
+    override val fileRemoteSourcesEmpty: String =
+        "No provider has advertised this content yet. The record can be opened, but the bytes are not reachable now."
+    override val fileRemoteDownloadUnavailable: String =
+        "No provider is known for this content, so a download cannot start."
+    override val fileRemoteDownloadBody: (Int) -> String = { count ->
+        if (count == 1) "Start from 1 known provider." else "Start from $count known providers."
+    }
     override val fileHost: String = "Host a verified replica"
     override val fileHostUnavailable: String = "Hosting is not active in this preview."
     override val fileHostExplain: String =
@@ -1307,11 +1332,12 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val libraryTitle: String = "Library"
     override val librarySubtitle: String =
-        "Files imported into this device. They are stored locally and are not published or shared."
+        "Files on this device: imports and completed downloads. They are stored locally and are not " +
+            "published or shared."
     override val libraryLocalOnlyTitle: String = "Local files only"
     override val libraryLocalOnlyBody: String =
-        "Imported files stay on this device. You can publish a local record and host a verified copy, but " +
-            "nothing here is announced or shared until a peer connects."
+        "Files on this device stay here until you publish or delete them. You can publish a local record " +
+            "and host a verified copy, but nothing here is announced or shared until a peer connects."
     override val libraryImport: String = "Import a file"
     override val libraryImporting: String = "Importing…"
     override val libraryImportDone: (String) -> String = { name -> "Imported $name" }
@@ -1321,13 +1347,13 @@ public object EnglishNexusStrings : NexusStrings {
         "The file could not be imported. Nothing was saved."
     override val libraryImportUnavailable: String =
         "This build cannot open a file picker, so importing is unavailable."
-    override val libraryEmptyTitle: String = "No imported files yet"
+    override val libraryEmptyTitle: String = "No local files yet"
     override val libraryEmptyBody: String =
-        "Import a file to keep a verified local copy. It stays on this device and is not shared. A file " +
-            "leaves this list once you publish it; published files appear in Explore."
+        "Import a file or download one from Explore to keep a verified local copy. A file leaves this " +
+            "list once you publish it; published files appear in Explore."
     override val libraryErrorTitle: String = "The library could not be read"
     override val libraryErrorBody: String =
-        "The local core did not return the imported file list. Your files were not changed."
+        "The local core did not return the file list. Your files were not changed."
     override val libraryRetry: String = "Try again"
     override val libraryUnavailableTitle: String = "Local core is not running"
     override val libraryUnavailableBody: String =
@@ -1423,6 +1449,13 @@ public object EnglishNexusStrings : NexusStrings {
             "library files, and other peers are not changed."
     override val downloadsRemoveDialogConfirm: String = "Remove"
     override val downloadsCommandFailed: String = "The download command was not accepted."
+    override val downloadsOpenByIdTitle: String = "Open a shared file"
+    override val downloadsOpenByIdBody: String =
+        "Paste a publication ID to look its record up on the network. Distributed discovery is not available yet, " +
+            "so this manual lookup is the only way to open a file published by another device."
+    override val downloadsOpenByIdLabel: String = "Publication ID"
+    override val downloadsOpenByIdAction: String = "Open"
+    override val downloadsOpenByIdHint: String = "64-character hexadecimal ID"
 
     override val hostedTitle: String = "Hosted files"
     override val hostedSubtitle: String =
