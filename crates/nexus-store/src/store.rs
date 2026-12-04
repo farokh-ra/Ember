@@ -1186,9 +1186,13 @@ impl Store {
         let size_bytes = promoted.size_bytes;
         let download_id_owned = download_id.to_owned();
         let owner_id = download_id.to_owned();
+        let import_owner = download_id.to_owned();
         let blob_path = ManagedStore::blob_relative_path(&content_id)?;
         let row_content_id = content_id.clone();
         let ref_content_id = content_id.clone();
+        let import_content_id = content_id.clone();
+        let import_name_content_id = content_id.clone();
+        let display_name = safe_display_name(&record.display_name);
         let now = now_secs();
         self.db.write(move |connection| {
             let transaction = connection.transaction()?;
@@ -1208,6 +1212,21 @@ impl Store {
                  VALUES (?1, 'retained_download', ?2, ?3)
                  ON CONFLICT(content_id, ref_type, owner_id) DO NOTHING",
                 params![ref_content_id, owner_id, now],
+            )?;
+            // A retained download is also a local file: the library lists it
+            // until this device publishes it. The retained reference above
+            // keeps the verified bytes serveable in the meantime.
+            transaction.execute(
+                "INSERT INTO content_refs (content_id, ref_type, owner_id, created_at)
+                 VALUES (?1, 'local_import', ?2, ?3)
+                 ON CONFLICT(content_id, ref_type, owner_id) DO NOTHING",
+                params![import_content_id, import_owner, now],
+            )?;
+            transaction.execute(
+                "INSERT INTO local_imports (content_id, display_name, imported_at)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(content_id) DO UPDATE SET display_name = excluded.display_name",
+                params![import_name_content_id, display_name, now],
             )?;
             transaction.execute("DELETE FROM downloads WHERE download_id = ?1", [download_id_owned])?;
             transaction.commit()?;

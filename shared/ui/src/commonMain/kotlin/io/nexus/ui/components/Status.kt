@@ -274,6 +274,7 @@ public fun NetworkStatusPill(
             modifier
                 .heightIn(min = 48.dp)
                 .nexusFocusRing(shape)
+                .nexusKeyActivation(onClick)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = strings.openNetworkStatus,

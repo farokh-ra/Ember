@@ -382,7 +382,21 @@ private fun NexusScreenHost(
                 localError = controller.publicationDetailsError,
                 unpublishing = controller.unpublishing,
                 unpublishFailed = controller.unpublishFailed,
+                remote = controller.publicationDetailsRemote,
+                providers = controller.publicationDetailsProviders,
+                downloading = controller.publicationDownloading,
+                downloadError = controller.publicationDownloadError,
                 onRetry = { scope.launch { controller.openPublication(destination.recordId) } },
+                onDownload = {
+                    scope.launch {
+                        val result = controller.downloadOpenPublication(destination.recordId)
+                        if (result is DownloadResult.Done) {
+                            controller.navigateTo(AppDestination.Downloads)
+                        } else {
+                            onShowMessage(strings.downloadsCommandFailed)
+                        }
+                    }
+                },
                 onUnpublish = { publicationId ->
                     scope.launch {
                         val result = controller.unpublishPublication(publicationId)
@@ -481,6 +495,9 @@ private fun NexusScreenHost(
                     }
                 },
                 onRetry = { scope.launch { controller.refreshDownloads() } },
+                onOpenPublicationId = { publicationId ->
+                    controller.navigateTo(AppDestination.FileDetails(publicationId))
+                },
             )
         }
 

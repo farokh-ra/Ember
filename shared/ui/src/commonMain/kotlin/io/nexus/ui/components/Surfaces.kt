@@ -53,6 +53,7 @@ public fun NexusCard(
         } else {
             modifier
                 .nexusFocusRing(shape)
+                .nexusKeyActivation(onClick)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = onClickLabel,
@@ -270,6 +271,7 @@ public fun NexusActionRow(
         if (onClick != null && enabled) {
             modifier
                 .nexusFocusRing(rowShape)
+                .nexusKeyActivation(onClick)
                 .clickable(role = Role.Button, onClick = onClick)
         } else {
             modifier

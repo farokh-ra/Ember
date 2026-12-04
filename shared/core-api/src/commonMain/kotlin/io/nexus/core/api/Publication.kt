@@ -83,6 +83,13 @@ public data class LocalPublication(
     public val availability: PublicationAvailability,
     public val signatureVerified: Boolean,
     public val preview: PublicationPreview,
+    /**
+     * True when this device signed the record and owns its bytes.
+     *
+     * A cached record from the network has `local = false`; it can be shown and
+     * downloaded but never unpublished by this device.
+     */
+    public val local: Boolean = true,
 )
 
 /** One page of locally owned publications, ordered by publication ID. */
@@ -91,6 +98,45 @@ public data class PublicationPage(
     public val nextCursor: String?,
     public val total: Int,
 )
+
+/**
+ * One peer that advertised itself as a source for a publication's content.
+ *
+ * Addresses are dial hints only; the core still verifies the record and every
+ * chunk. A peer ID is not an endorsement.
+ */
+public data class PublicationProvider(
+    public val peerId: String,
+    public val addresses: List<String>,
+)
+
+/** Outcome of a network lookup for one publication record. */
+public sealed interface PublicationLookup {
+    /**
+     * A verified record was returned by the network or the local cache.
+     *
+     * [providers] lists peers that claim to serve the content, not peers that
+     * have been contacted. [stale] and [conflict] describe the record state and
+     * never mean the bytes are available.
+     */
+    public data class Found(
+        public val publication: LocalPublication,
+        public val providers: List<PublicationProvider>,
+        public val source: String,
+        public val stale: Boolean,
+        public val conflict: Boolean,
+    ) : PublicationLookup
+
+    /** The lookup finished without finding a record. */
+    public data class Missing(
+        public val detail: String? = null,
+    ) : PublicationLookup
+
+    /** The lookup could not run or failed; [detail] is short and non-sensitive. */
+    public data class Failed(
+        public val detail: String,
+    ) : PublicationLookup
+}
 
 /** Metadata for publishing one already imported file. */
 public data class PublishRequest(
@@ -155,6 +201,14 @@ public interface PublicationGateway {
 
     /** Reads one stored publication, or null when it is not cached locally. */
     public suspend fun publication(publicationId: String): LocalPublication?
+
+    /**
+     * Looks one publication up through the network.
+     *
+     * The core queries its cache first, then the DHT. A missing record is not
+     * an error. Implementations without networking return [PublicationLookup.Failed].
+     */
+    public suspend fun lookup(publicationId: String): PublicationLookup = PublicationLookup.Failed("unsupported")
 
     /** Signs and stores a publication for an imported, verified content ID. */
     public suspend fun publish(request: PublishRequest): PublishResult
