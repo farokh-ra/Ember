@@ -27,7 +27,9 @@ Desktop automation is optional. If you drive desktop applications from an AI
 agent, install the pinned tool with `.\scripts\setup-agent-desktop.ps1` and read
 [AGENTS.md](AGENTS.md). See [optional desktop
 automation](docs/DEVELOPER_SETUP.md#9-optional-desktop-automation-with-agent-desktop)
-for details. It is not required to build or test Ember and never runs in CI.
+for details. Use it for every desktop interaction; do not add PowerShell
+`SendKeys`, AutoHotkey, pyautogui, or another input tool. It is not required to
+build or test Ember and never runs in CI.
 
 Do not upgrade Kotlin, Compose, Gradle, AGP, Rust, the NDK, or a runtime
 dependency as part of an unrelated change. Dependency updates are reviewed
