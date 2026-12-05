@@ -221,6 +221,21 @@ public interface NexusStrings {
     public val searchRetry: String
     public val searchLoadingTitle: String
     public val searchLoadingBody: String
+    public val searchProvidersPendingTitle: String
+    public val searchProvidersPendingBody: String
+    public val searchProvidersTitle: String
+    public val searchCoveragePending: String
+    public val searchCancelProviders: String
+    public val searchCancellingProviders: String
+    public val searchCancelledProviders: String
+    public val searchCoverageDistributed: (Int, Int) -> String
+    public val searchProviderRecords: (Int) -> String
+    public val searchProviderOk: String
+    public val searchProviderFailed: String
+    public val searchProviderTimeout: String
+    public val searchProviderUnavailable: String
+    public val searchProviderUnsupported: String
+    public val searchProviderTruncated: String
 
     // Profile.
     public val profileTitle: String
@@ -1019,7 +1034,7 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val searchTitle: String = "Search"
     override val searchSubtitle: String =
-        "Search verified records on this device. Results may be incomplete."
+        "Search verified records on this device and, when peers are online, optional index providers."
     override val searchPlaceholder: String = "Search titles, tags, or uploader"
     override val searchAction: String = "Search"
     override val searchClear: String = "Clear search"
@@ -1029,7 +1044,7 @@ public object EnglishNexusStrings : NexusStrings {
         "Enter a title, tag, or uploader. Search starts from records this device verified, then " +
             "asks optional index providers only while a peer is online."
     override val searchNoResultsTitle: String = "No matching records"
-    override val searchNoResultsBody: String = "No verified local record matches this query and filter."
+    override val searchNoResultsBody: String = "No verified record matches this query and filter."
     override val searchClearFilters: String = "Clear filters"
     override val searchShowing: (Int, Int) -> String = { shown, total ->
         "Showing $shown of $total results"
@@ -1061,6 +1076,29 @@ public object EnglishNexusStrings : NexusStrings {
     override val searchRetry: String = "Retry search"
     override val searchLoadingTitle: String = "Searching the local index"
     override val searchLoadingBody: String = "The core is reading verified records on this device."
+    override val searchProvidersPendingTitle: String = "Checking index providers"
+    override val searchProvidersPendingBody: String =
+        "No verified local record matched yet. Optional index providers are still being queried; " +
+            "their verified rows appear here if any answer."
+    override val searchProvidersTitle: String = "Index providers"
+    override val searchCoveragePending: String =
+        "Optional index providers are still being queried. Local results are already shown."
+    override val searchCancelProviders: String = "Stop provider search"
+    override val searchCancellingProviders: String = "Stopping provider search…"
+    override val searchCancelledProviders: String =
+        "Provider search stopped before every provider answered. Local results are unchanged."
+    override val searchCoverageDistributed: (Int, Int) -> String = { answered, queried ->
+        "$answered of $queried index providers answered with verified records."
+    }
+    override val searchProviderRecords: (Int) -> String = { count ->
+        if (count == 1) "1 verified record" else "$count verified records"
+    }
+    override val searchProviderOk: String = "Answered"
+    override val searchProviderFailed: String = "Rejected"
+    override val searchProviderTimeout: String = "Timed out"
+    override val searchProviderUnavailable: String = "Unreachable"
+    override val searchProviderUnsupported: String = "Unsupported"
+    override val searchProviderTruncated: String = "Partial"
 
     override val profileTitle: String = "Profile"
     override val profileSubtitle: String = "A public profile is a signed record. This one is sample data."
@@ -1451,8 +1489,9 @@ public object EnglishNexusStrings : NexusStrings {
     override val downloadsCommandFailed: String = "The download command was not accepted."
     override val downloadsOpenByIdTitle: String = "Open a shared file"
     override val downloadsOpenByIdBody: String =
-        "Paste a publication ID to look its record up on the network. Distributed discovery is not available yet, " +
-            "so this manual lookup is the only way to open a file published by another device."
+        "Paste a publication ID to look its record up on the network. Search can also surface records from " +
+            "optional index providers when a peer is online; this manual lookup is the fallback when you already " +
+            "have the ID."
     override val downloadsOpenByIdLabel: String = "Publication ID"
     override val downloadsOpenByIdAction: String = "Open"
     override val downloadsOpenByIdHint: String = "64-character hexadecimal ID"

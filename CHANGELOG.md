@@ -412,6 +412,19 @@ All notable changes to Ember are recorded here. The format follows
   and governance front door.
 - A helper that regenerates dependency locks and verification metadata after an
   intentional dependency change.
+- A two-node UI loop: paste a publication ID on Downloads to resolve a peer's
+  signed record, view remote details with its providers, download it, and see
+  the verified file in the Library. A completed download now records a
+  `local_import` ref and display name.
+- Search provider fan-out in the UI: `SearchEvent` result pages and completion
+  events, per-provider coverage rows, final coverage after providers answer,
+  conflict updates for already-visible rows, an early-event queue, and a stop
+  control wired to `search.cancel`.
+- Provider-result downloads: a verified provider row opens the normal details
+  screen and downloads from there, with the manual publication-ID card kept as
+  the fallback.
+- `search_provider` in the native config map and an `EMBER_SEARCH_PROVIDER`
+  desktop test hook for opting a node into the optional index-provider role.
 
 ### Changed
 

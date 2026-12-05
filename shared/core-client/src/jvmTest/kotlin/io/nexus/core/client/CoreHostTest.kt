@@ -32,6 +32,7 @@ import io.nexus.core.api.ReplicaGateway
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.ReplicaState
 import io.nexus.core.api.SearchCancelOutcome
+import io.nexus.core.api.SearchEvent
 import io.nexus.core.api.SearchGateway
 import io.nexus.core.api.SearchKind
 import io.nexus.core.api.SearchRequest
@@ -498,6 +499,64 @@ class CoreHostTest {
                 assertFalse(result.cancelled)
             } finally {
                 host.close()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    fun searchStreamsProviderPageAndCompletion() =
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val bridge =
+                FakeBridge(
+                    events =
+                        listOf(
+                            coreStateEvent("ready"),
+                            searchResultPageEvent(),
+                            searchCompletedEvent(),
+                        ),
+                )
+            val host =
+                CoreHost(bridgeFactory = { bridge }, config = config, secretStore = FakeSecretStore(), scope = scope)
+            val received = CompletableDeferred<List<SearchEvent>>()
+            val collector =
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    received.complete(host.searchEvents.take(2).toList())
+                }
+            try {
+                host.start()
+
+                val events = withTimeout(5_000) { received.await() }
+                val page = assertIs<SearchEvent.ResultPage>(events[0])
+                assertEquals(41L, page.opId)
+                assertEquals("hash-41", page.queryHash)
+                assertEquals("peer-index", page.providerId)
+                val item = page.items.single()
+                assertEquals(SearchSource.PROVIDER, item.source)
+                assertEquals("nx1pubprovider", item.recordId)
+                assertEquals(
+                    "revision_conflict",
+                    page.conflicts
+                        .single()
+                        .conflicts
+                        .single()
+                        .code,
+                )
+                assertEquals(2, page.coverage?.providersSucceeded)
+
+                val completed = assertIs<SearchEvent.Completed>(events[1])
+                assertEquals(41L, completed.opId)
+                assertEquals("hash-41", completed.queryHash)
+                assertEquals(3, completed.newResults)
+                assertEquals(1, completed.rejectedRecords)
+                assertEquals(2, completed.ignoredRecords)
+                assertEquals(1, completed.conflictCount)
+                assertFalse(completed.cancelled)
+                assertEquals(2_400L, completed.elapsedMillis)
+                assertEquals(2, completed.coverage?.providers?.size)
+            } finally {
+                host.close()
+                collector.cancel()
                 scope.cancel()
             }
         }
@@ -2212,6 +2271,122 @@ class CoreHostTest {
                         ),
                 ),
                 CborLimits.Default,
+            )
+
+        private fun searchResultPageEvent(): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(9u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("search.result_page"),
+                    "op_id" to CborValue.Unsigned(41u),
+                    "data" to
+                        CborValue.textMap(
+                            "query_hash" to CborValue.Text("hash-41"),
+                            "provider_id" to CborValue.Text("peer-index"),
+                            "items" to CborValue.Array(listOf(searchProviderItem())),
+                            "conflicts" to
+                                CborValue.Array(
+                                    listOf(
+                                        CborValue.textMap(
+                                            "kind" to CborValue.Text("publication"),
+                                            "record_id" to CborValue.Text("nx1pubprovider"),
+                                            "conflicts" to
+                                                CborValue.Array(
+                                                    listOf(
+                                                        CborValue.textMap(
+                                                            "code" to CborValue.Text("revision_conflict"),
+                                                            "detail" to
+                                                                CborValue.Text("A newer revision arrived."),
+                                                        ),
+                                                    ),
+                                                ),
+                                        ),
+                                    ),
+                                ),
+                            "coverage" to searchDistributedCoverage(),
+                        ),
+                ),
+                CborLimits.Default,
+            )
+
+        private fun searchCompletedEvent(): ByteArray =
+            encodeCbor(
+                CborValue.textMap(
+                    "seq" to CborValue.Unsigned(10u),
+                    "ts" to CborValue.Unsigned(0u),
+                    "type" to CborValue.Text("search.completed"),
+                    "op_id" to CborValue.Unsigned(41u),
+                    "data" to
+                        CborValue.textMap(
+                            "query_hash" to CborValue.Text("hash-41"),
+                            "coverage" to searchDistributedCoverage(),
+                            "new_results" to CborValue.Unsigned(3u),
+                            "rejected_records" to CborValue.Unsigned(1u),
+                            "ignored_records" to CborValue.Unsigned(2u),
+                            "conflict_count" to CborValue.Unsigned(1u),
+                            "cancelled" to CborValue.Bool(false),
+                            "elapsed_ms" to CborValue.Unsigned(2_400u),
+                        ),
+                ),
+                CborLimits.Default,
+            )
+
+        private fun searchProviderItem(): CborValue =
+            CborValue.textMap(
+                "kind" to CborValue.Text("publication"),
+                "record_id" to CborValue.Text("nx1pubprovider"),
+                "content_id" to CborValue.Text(LIBRARY_CONTENT_ID),
+                "identity_id" to CborValue.Text(IDENTITY_ID),
+                "title" to CborValue.Text("Provider garden notes"),
+                "summary" to CborValue.Text("Notes verified from an index provider."),
+                "category" to CborValue.Text("documents"),
+                "tags" to CborValue.Array(listOf(CborValue.Text("garden"))),
+                "revision" to CborValue.Unsigned(1u),
+                "published_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "updated_at_ms" to CborValue.Unsigned(1_700_000_100_000u),
+                "availability" to CborValue.Text("available_now"),
+                "source" to CborValue.Text("provider"),
+                "cached" to CborValue.Bool(false),
+                "rank" to CborValue.Unsigned(1u),
+                "conflicts" to CborValue.Array(emptyList()),
+                "same_content_count" to CborValue.Unsigned(1u),
+                "verified" to CborValue.Bool(true),
+            )
+
+        private fun searchDistributedCoverage(): CborValue =
+            CborValue.textMap(
+                "label" to CborValue.Text("Verified local index plus index providers"),
+                "local" to CborValue.Bool(true),
+                "cached" to CborValue.Bool(false),
+                "distributed" to CborValue.Bool(true),
+                "complete" to CborValue.Bool(true),
+                "may_be_incomplete" to CborValue.Bool(false),
+                "providers_queried" to CborValue.Unsigned(2u),
+                "providers_succeeded" to CborValue.Unsigned(2u),
+                "providers_failed" to CborValue.Unsigned(0u),
+                "providers_timed_out" to CborValue.Unsigned(0u),
+                "providers_unsupported" to CborValue.Unsigned(0u),
+                "indexed_at_ms" to CborValue.Unsigned(1_700_000_000_000u),
+                "deadline_ms" to CborValue.Unsigned(10_000u),
+                "notes" to CborValue.Array(emptyList()),
+                "providers" to
+                    CborValue.Array(
+                        listOf(
+                            CborValue.textMap(
+                                "provider_id" to CborValue.Text("peer-index"),
+                                "state" to CborValue.Text("ok"),
+                                "records" to CborValue.Unsigned(2u),
+                                "detail" to CborValue.Null,
+                            ),
+                            CborValue.textMap(
+                                "provider_id" to CborValue.Text("peer-second"),
+                                "state" to CborValue.Text("ok"),
+                                "records" to CborValue.Unsigned(1u),
+                                "detail" to CborValue.Null,
+                            ),
+                        ),
+                    ),
             )
 
         private fun publishedEvent(
