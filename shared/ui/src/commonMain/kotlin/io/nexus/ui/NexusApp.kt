@@ -119,6 +119,10 @@ public fun NexusApp(
         }
     }
 
+    LaunchedEffect(controller) {
+        controller.searchEvents.collect { event -> controller.applySearchEvent(event) }
+    }
+
     NexusTheme(darkTheme = darkTheme) {
         CompositionLocalProvider(
             LocalCoreStatus provides coreStatus,
@@ -338,11 +342,15 @@ private fun NexusScreenHost(
                 loaded = controller.searchLoaded,
                 error = controller.searchError,
                 hasMore = controller.searchHasMore,
+                providersPending = controller.searchProvidersPending,
+                cancelling = controller.searchCancelling,
+                cancelled = controller.searchCancelled,
                 onSearch = { text -> scope.launch { controller.search(text) } },
                 onSortChange = { sort -> scope.launch { controller.setSearchSort(sort) } },
                 onCategoryChange = { category -> scope.launch { controller.setSearchCategory(category) } },
                 onLoadMore = { scope.launch { controller.loadMoreSearch() } },
                 onRetry = { scope.launch { controller.retrySearch() } },
+                onCancel = { scope.launch { controller.cancelSearch() } },
                 onClear = controller::clearSearch,
                 onOpenFile = { recordId -> controller.navigateTo(AppDestination.FileDetails(recordId)) },
             )

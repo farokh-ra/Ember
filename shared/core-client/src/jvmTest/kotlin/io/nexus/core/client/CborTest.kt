@@ -92,6 +92,7 @@ class CborTest {
                 networkEnabled = false,
                 dhtMode = "server",
                 quotaBytes = 10uL * 1024uL * 1024uL * 1024uL,
+                searchProvider = true,
                 enableTestMethods = true,
             )
         val decoded = decodeCbor(config.encode(), CborLimits.Config)
@@ -102,6 +103,7 @@ class CborTest {
         assertEquals("debug", (decoded.mapGet("log_level") as CborValue.Text).value)
         assertEquals(false, (decoded.mapGet("network_enabled") as CborValue.Bool).value)
         assertEquals("server", (decoded.mapGet("dht_mode") as CborValue.Text).value)
+        assertEquals(true, (decoded.mapGet("search_provider") as CborValue.Bool).value)
         assertEquals(true, (decoded.mapGet("enable_test_methods") as CborValue.Bool).value)
         assertTrue((decoded.mapGet("quota_bytes") as CborValue.Unsigned).value > 0uL)
     }

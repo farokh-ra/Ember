@@ -64,7 +64,9 @@ import io.nexus.core.api.ReplicaUsage
 import io.nexus.core.api.SearchCancelOutcome
 import io.nexus.core.api.SearchCancelResult
 import io.nexus.core.api.SearchConflict
+import io.nexus.core.api.SearchConflictUpdate
 import io.nexus.core.api.SearchCoverage
+import io.nexus.core.api.SearchEvent
 import io.nexus.core.api.SearchGateway
 import io.nexus.core.api.SearchItem
 import io.nexus.core.api.SearchKind
@@ -124,12 +126,15 @@ public class CoreHost(
         MutableSharedFlow<ReplicaEvent>(extraBufferCapacity = REPLICA_EVENT_BUFFER)
     private val mutableNetworkEvents =
         MutableSharedFlow<NetworkEvent>(extraBufferCapacity = NETWORK_EVENT_BUFFER)
+    private val mutableSearchEvents =
+        MutableSharedFlow<SearchEvent>(extraBufferCapacity = SEARCH_EVENT_BUFFER)
     private var client: NativeCoreClient? = null
     private var statusJob: Job? = null
     private var identityJob: Job? = null
     private var downloadJob: Job? = null
     private var replicaJob: Job? = null
     private var networkJob: Job? = null
+    private var searchJob: Job? = null
     private var starting: Job? = null
     private var closed: Boolean = false
 
@@ -141,6 +146,9 @@ public class CoreHost(
 
     /** Network state and peer events pushed by the core. */
     override val networkEvents: Flow<NetworkEvent> = mutableNetworkEvents.asSharedFlow()
+
+    /** Provider additions and completion events for active searches. */
+    override val searchEvents: Flow<SearchEvent> = mutableSearchEvents.asSharedFlow()
 
     /** Current lifecycle status; safe to collect from UI code. */
     public val status: StateFlow<CoreStatus> = mutableStatus.asStateFlow()
@@ -228,6 +236,7 @@ public class CoreHost(
         downloadJob = scope.launch { collectDownloadEvents(created) }
         replicaJob = scope.launch { collectReplicaEvents(created) }
         networkJob = scope.launch { collectNetworkEvents(created) }
+        searchJob = scope.launch { collectSearchEvents(created) }
         publish(created)
         refreshIdentityStatusQuietly()
     }
@@ -1235,6 +1244,53 @@ public class CoreHost(
         )
     }
 
+    private fun decodeSearchResultPage(event: NativeEvent): SearchEvent.ResultPage? {
+        val opId = event.opId ?: return null
+        val data = event.data
+        return SearchEvent.ResultPage(
+            opId = opId,
+            queryHash = data.text("query_hash").orEmpty(),
+            providerId = data.text("provider_id").orEmpty(),
+            items = (data.mapGet("items") as? CborValue.Array)?.values.orEmpty().mapNotNull(::decodeSearchItem),
+            conflicts =
+                (data.mapGet("conflicts") as? CborValue.Array)
+                    ?.values
+                    .orEmpty()
+                    .mapNotNull(::decodeSearchConflictUpdate),
+            coverage = (data.mapGet("coverage") as? CborValue.Map)?.let(::decodeSearchCoverage),
+        )
+    }
+
+    private fun decodeSearchConflictUpdate(value: CborValue): SearchConflictUpdate? {
+        val kind = SearchKind.fromWire(value.text("kind"))
+        val recordId = value.text("record_id")
+        if (kind == null || recordId == null) {
+            return null
+        }
+        val conflicts =
+            (value.mapGet("conflicts") as? CborValue.Array)
+                ?.values
+                .orEmpty()
+                .mapNotNull(::decodeSearchConflict)
+        return SearchConflictUpdate(kind = kind, recordId = recordId, conflicts = conflicts)
+    }
+
+    private fun decodeSearchCompleted(event: NativeEvent): SearchEvent.Completed? {
+        val opId = event.opId ?: return null
+        val data = event.data
+        return SearchEvent.Completed(
+            opId = opId,
+            queryHash = data.text("query_hash").orEmpty(),
+            coverage = (data.mapGet("coverage") as? CborValue.Map)?.let(::decodeSearchCoverage),
+            newResults = data.unsigned("new_results")?.toInt() ?: 0,
+            rejectedRecords = data.unsigned("rejected_records")?.toInt() ?: 0,
+            ignoredRecords = data.unsigned("ignored_records")?.toInt() ?: 0,
+            conflictCount = data.unsigned("conflict_count")?.toInt() ?: 0,
+            cancelled = data.boolean("cancelled") ?: false,
+            elapsedMillis = data.unsigned("elapsed_ms") ?: 0L,
+        )
+    }
+
     private fun decodeNetworkStatus(value: CborValue): NetworkStatus =
         NetworkStatus(
             state = NetworkState.fromWire(value.text("state")),
@@ -1737,6 +1793,18 @@ public class CoreHost(
         }
     }
 
+    private suspend fun collectSearchEvents(current: NativeCoreClient) {
+        current.nativeEvents.collect { event ->
+            val searchEvent =
+                when (event.type) {
+                    SEARCH_RESULT_PAGE_EVENT -> decodeSearchResultPage(event)
+                    SEARCH_COMPLETED_EVENT -> decodeSearchCompleted(event)
+                    else -> null
+                }
+            searchEvent?.let { decoded -> mutableSearchEvents.tryEmit(decoded) }
+        }
+    }
+
     private suspend fun refreshIdentityStatusQuietly() {
         try {
             refresh()
@@ -1796,6 +1864,8 @@ public class CoreHost(
         replicaJob = null
         networkJob?.cancel()
         networkJob = null
+        searchJob?.cancel()
+        searchJob = null
         client?.close()
         client = null
         mutableStatus.value = CoreStatus.unavailable()
@@ -2048,5 +2118,8 @@ public class CoreHost(
         private const val NETWORK_STATE_EVENT: String = "network.state"
         private const val NETWORK_PEER_EVENT: String = "network.peer_event"
         private const val NETWORK_EVENT_BUFFER: Int = 64
+        private const val SEARCH_RESULT_PAGE_EVENT: String = "search.result_page"
+        private const val SEARCH_COMPLETED_EVENT: String = "search.completed"
+        private const val SEARCH_EVENT_BUFFER: Int = 64
     }
 }

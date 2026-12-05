@@ -35,8 +35,11 @@ without relying on marketing claims.
 - **No telemetry or crash reporting.** The project has no remote visibility into
   crashes or failures. Diagnostics are local unless a user chooses to share
   them.
-- **UI prototype status.** Several Kotlin screens still use demo data and are not
-  wired to the Rust core for networking, publishing, hosting, or search flows.
+- **UI integration status.** The Kotlin screens are wired to the Rust core for
+  lifecycle, identity, library, publish, Explore, downloads, hosting, search,
+  network status, and the two-node lookup/download loop. Explore remains
+  local-only, index providers are optional, and real-device and real-network
+  evidence is still missing.
 - **English-only UI.** Locale-aware formatting and translated resources are not
   complete.
 - **No private transfer mode.** All published content is intended to be
@@ -48,7 +51,7 @@ without relying on marketing claims.
 |---|---|
 | Windows 10 runtime | Exercised on Windows 10 19045 |
 | Windows 11 runtime | Not exercised |
-| Android runtime networking | Not exercised on a device or emulator |
+| Android runtime networking | One emulator image reported a listener; no physical device |
 | Android low-memory and battery behavior | Not measured |
 | Android Doze and sleep/wake | Not measured |
 | Poor Wi-Fi, mobile, IPv6, and network changes | Not measured |

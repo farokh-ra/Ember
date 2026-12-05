@@ -53,6 +53,13 @@ fun main() =
                                     .getenv("EMBER_DHT_MODE")
                                     ?.takeIf { mode -> mode.isNotBlank() }
                                     ?: "client",
+                            // Test hook: opt this node into the optional index
+                            // provider role for the local two-node proof.
+                            searchProvider =
+                                System
+                                    .getenv("EMBER_SEARCH_PROVIDER")
+                                    ?.toBooleanStrictOrNull()
+                                    ?: false,
                         ),
                     secretStore = DpapiSecretStore(dataRoot),
                     scope = coreScope,
