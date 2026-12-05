@@ -1,13 +1,37 @@
 # Ember Project Handoff
 
-**Current stage:** 20 - global launch and ongoing network governance
+**Current stage:** none in the roadmap; post-roadmap UI/core integration is complete through slice 12 in code
 **Stage status:** Repository deliverables complete; public launch blocked
-**Last updated:** 2026-11-27
-**Branch:** `chore/20-launch-readiness`, based on Stage 20 `feat/20-launch`
-**Pull requests:** #28 (`chore/20-launch-readiness` -> `feat/19-release`) is
-open; #27 (`feat/20-launch` -> `feat/19-release`) is merged as `4f38a8a`; #26
-(`feat/19-release` -> `main`) is merged as `2c2b7cf`
-**Next stage:** none in the roadmap; launch readiness and maintenance remain
+**Last updated:** 2026-12-05
+**Branch:** `feat/29-provider-search-ui`, based on `main` at `440edea`
+**Pull requests:** #44 (`docs/agent-desktop-rule` -> `main`) is merged as
+`440edea`; the slice 12 provider-search pull request is pending
+**Next stage:** none in the roadmap; run the slice 12 gate and continue launch
+readiness and maintenance
+
+## Post-roadmap UI/core integration
+
+The roadmap closed at Stage 20 with the Kotlin screens still showing demo data.
+The follow-up work is tracked in
+[progress/UI_CORE_INTEGRATION.md](progress/UI_CORE_INTEGRATION.md) and has now
+reached slice 12:
+
+- Slices 0-9 wired core lifecycle, identity, import, publish, Explore, downloads,
+  hosting, search, network status, and the packaged end-to-end flow.
+- Slice 10 enabled real networking in both shells and consumed network state and
+  peer events.
+- Slice 11 closed a two-node loop: publish on one packaged node, look up by ID on
+  the other, download, verify, and list the file in the library.
+- Slice 12 consumes the core's search provider fan-out. Verified provider rows
+  merge into the results, final coverage and per-provider state are shown, a stop
+  control cancels provider work, and a provider result can be opened and
+  downloaded from the details screen. Explore remains local-only by the core
+  contract, and the optional index-provider role remains opt-in.
+
+Slice 12 is complete in code but its full local gate was not rerun in the
+environment that prepared the entry: the pinned JDK, Rust toolchain, and Android
+SDK were absent. Run the native build and the full gate before merge. No live
+provider or two-node provider run was performed.
 
 ## What Stage 20 adds
 
@@ -142,8 +166,8 @@ The public launch gate remains closed on:
    Linux Android release variants as well as the CI task set;
 5. independent client or operator interoperability evidence;
 6. a public infrastructure directory with independent operators;
-7. UI wiring from the Kotlin screens to the Rust core for the flows a release
-   would claim;
+7. UI wiring is complete for the flows the integration claims, but release-level
+   evidence on real devices and networks is still missing;
 8. closed alpha or beta feedback;
 9. project-owner approval of launch, support, governance, and infrastructure
    policy.

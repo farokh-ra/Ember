@@ -44,7 +44,9 @@ import io.nexus.core.api.ReplicaRecord
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.ReplicaState
 import io.nexus.core.api.ReplicaUsage
+import io.nexus.core.api.SearchConflictUpdate
 import io.nexus.core.api.SearchCoverage
+import io.nexus.core.api.SearchEvent
 import io.nexus.core.api.SearchGateway
 import io.nexus.core.api.SearchItem
 import io.nexus.core.api.SearchRequest
@@ -237,8 +239,24 @@ public class NexusAppController(
     public var searchHasMore: Boolean by mutableStateOf(false)
         private set
 
+    /** True while optional index providers are still being queried. */
+    public var searchProvidersPending: Boolean by mutableStateOf(false)
+        private set
+
+    /** True while a cancellation request for the current search is in flight. */
+    public var searchCancelling: Boolean by mutableStateOf(false)
+        private set
+
+    /** True when the last search ended before every provider answered. */
+    public var searchCancelled: Boolean by mutableStateOf(false)
+        private set
+
     private var searchNextCursor: String? = null
     private var searchRequest: Int = 0
+    private var searchQueryHash: String? = null
+    private var searchOpId: Long? = null
+    private val searchOpIds = mutableSetOf<Long>()
+    private val deferredSearchEvents = mutableListOf<SearchEvent>()
 
     /** Last aggregate network status, or null before the first read. */
     public var networkStatus: NetworkStatus? by mutableStateOf(null)
@@ -361,6 +379,10 @@ public class NexusAppController(
     /** Network state and peer events pushed by the core. */
     public val networkEvents: Flow<NetworkEvent> =
         networkGateway?.networkEvents ?: emptyFlow()
+
+    /** Provider additions and completion events for active searches. */
+    public val searchEvents: Flow<SearchEvent> =
+        searchGateway?.searchEvents ?: emptyFlow()
 
     /** Imported file chosen on the publish screen, or null. */
     public var publishSelection: LocalImport? by mutableStateOf(null)
@@ -696,7 +718,8 @@ public class NexusAppController(
      *
      * The core validates and tokenizes the text; an empty query clears the
      * results instead of reaching the core. Every returned row starts from the
-     * verified local index; provider rows are not streamed into this state yet.
+     * verified local index. Verified provider additions are merged by
+     * [applySearchEvent] as the core reports them.
      */
     public suspend fun search(query: String) {
         val trimmed = query.trim()
@@ -745,6 +768,121 @@ public class NexusAppController(
         }
     }
 
+    /**
+     * Requests cancellation of the current search operation.
+     *
+     * Cancellation is best effort. Local rows already returned stay visible;
+     * the terminal [SearchEvent.Completed] reports whether providers stopped.
+     */
+    public suspend fun cancelSearch() {
+        val gateway = searchGateway ?: return
+        val opId = searchOpId ?: return
+        if (searchCancelling) {
+            return
+        }
+        searchCancelling = true
+        try {
+            gateway.cancel(opId)
+        } catch (_: Exception) {
+            // Best effort: the completion event is the source of truth.
+        } finally {
+            searchCancelling = false
+        }
+    }
+
+    /**
+     * Applies one streamed search event.
+     *
+     * Events for another query or operation are ignored. An event that arrives
+     * before the initiating [search] call has recorded its operation ID is
+     * held briefly and replayed once the page returns.
+     */
+    public fun applySearchEvent(event: SearchEvent) {
+        if (event.opId in searchOpIds && event.queryHash == searchQueryHash) {
+            applyAcceptedSearchEvent(event)
+            return
+        }
+        if (searchLoading && deferredSearchEvents.size < SEARCH_EVENT_QUEUE_LIMIT) {
+            deferredSearchEvents += event
+        }
+    }
+
+    private fun applyAcceptedSearchEvent(event: SearchEvent) {
+        when (event) {
+            is SearchEvent.ResultPage -> applySearchResultPage(event)
+            is SearchEvent.Completed -> applySearchCompleted(event)
+        }
+    }
+
+    private fun applySearchResultPage(page: SearchEvent.ResultPage) {
+        var merged = mergeSearchItems(searchItems, page.items).take(SEARCH_MAX_ITEMS)
+        if (page.conflicts.isNotEmpty()) {
+            merged = mergeSearchConflicts(merged, page.conflicts)
+        }
+        searchItems = merged
+        page.coverage?.let { coverage -> searchCoverage = coverage }
+        searchTotalMatches = maxOf(searchTotalMatches, searchItems.size)
+        searchProvidersPending = true
+        searchLoaded = true
+    }
+
+    private fun applySearchCompleted(completed: SearchEvent.Completed) {
+        completed.coverage?.let { coverage -> searchCoverage = coverage }
+        searchProvidersPending = false
+        searchCancelled = completed.cancelled
+        searchTotalMatches = maxOf(searchTotalMatches, searchItems.size)
+        searchLoaded = true
+    }
+
+    private fun drainDeferredSearchEvents() {
+        if (deferredSearchEvents.isEmpty()) {
+            return
+        }
+        val ready =
+            deferredSearchEvents.filter { event ->
+                event.opId in searchOpIds && event.queryHash == searchQueryHash
+            }
+        deferredSearchEvents.clear()
+        ready.forEach(::applyAcceptedSearchEvent)
+    }
+
+    private fun mergeSearchItems(
+        existing: List<SearchItem>,
+        additions: List<SearchItem>,
+    ): List<SearchItem> {
+        if (additions.isEmpty()) {
+            return existing
+        }
+        val seen = existing.mapTo(HashSet(), ::searchItemKey)
+        val merged = existing.toMutableList()
+        additions.forEach { item ->
+            if (seen.add(searchItemKey(item))) {
+                merged += item
+            }
+        }
+        return merged
+    }
+
+    private fun mergeSearchConflicts(
+        items: List<SearchItem>,
+        updates: List<SearchConflictUpdate>,
+    ): List<SearchItem> {
+        if (updates.isEmpty()) {
+            return items
+        }
+        val byKey = updates.associateBy { update -> "${update.kind.wire}:${update.recordId}" }
+        return items.map { item ->
+            val update = byKey[searchItemKey(item)]
+            if (update == null || update.conflicts.isEmpty()) {
+                item
+            } else {
+                item.copy(conflicts = update.conflicts)
+            }
+        }
+    }
+
+    private fun searchItemKey(item: SearchItem): String = "${item.kind.wire}:${item.recordId}"
+
     /** Clears the query, rows, and filters. */
     public fun clearSearch() {
         searchRequest++
@@ -763,6 +901,13 @@ public class NexusAppController(
         searchTotalMatches = 0
         searchHasMore = false
         searchNextCursor = null
+        searchProvidersPending = false
+        searchCancelling = false
+        searchCancelled = false
+        searchQueryHash = null
+        searchOpId = null
+        searchOpIds.clear()
+        deferredSearchEvents.clear()
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -778,6 +923,12 @@ public class NexusAppController(
         searchError = null
         if (reset) {
             searchNextCursor = null
+            searchQueryHash = null
+            searchOpId = null
+            searchOpIds.clear()
+            deferredSearchEvents.clear()
+            searchProvidersPending = false
+            searchCancelled = false
         }
         try {
             val page =
@@ -794,13 +945,21 @@ public class NexusAppController(
             if (request != searchRequest) {
                 return
             }
-            val collected = if (reset) page.items else searchItems + page.items
-            searchItems = collected.take(SEARCH_MAX_ITEMS)
+            if (reset) {
+                searchItems = page.items.take(SEARCH_MAX_ITEMS)
+            } else {
+                searchItems = mergeSearchItems(searchItems, page.items).take(SEARCH_MAX_ITEMS)
+            }
+            searchQueryHash = page.queryHash
+            searchOpId = page.opId
+            searchOpIds += page.opId
             searchNextCursor = page.nextCursor
             searchHasMore = page.nextCursor != null && searchItems.size < SEARCH_MAX_ITEMS
-            searchTotalMatches = page.totalMatches
+            searchTotalMatches = maxOf(page.totalMatches, searchItems.size)
             searchCoverage = page.coverage
+            searchProvidersPending = page.providersPending
             searchLoaded = true
+            drainDeferredSearchEvents()
         } catch (_: Exception) {
             if (request == searchRequest) {
                 searchError = "search_unavailable"
@@ -1729,6 +1888,7 @@ public class NexusAppController(
         const val EXPLORE_MAX_ITEMS: Int = 500
         const val SEARCH_PAGE_SIZE: Int = 20
         const val SEARCH_MAX_ITEMS: Int = 500
+        const val SEARCH_EVENT_QUEUE_LIMIT: Int = 32
         const val NETWORK_PAGE_SIZE: Int = 64
         const val NETWORK_MAX_PEERS: Int = 512
         const val DOWNLOADS_PAGE_SIZE: Int = 50

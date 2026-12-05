@@ -35,6 +35,7 @@ import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.SearchCoverage
 import io.nexus.core.api.SearchItem
 import io.nexus.core.api.SearchKind
+import io.nexus.core.api.SearchProviderCoverage
 import io.nexus.core.api.SearchSort
 import io.nexus.core.api.SearchSource
 import io.nexus.ui.components.NexusCard
@@ -44,6 +45,7 @@ import io.nexus.ui.components.NexusInfoBanner
 import io.nexus.ui.components.NexusInlineEmpty
 import io.nexus.ui.components.NexusPrimaryButton
 import io.nexus.ui.components.NexusScreen
+import io.nexus.ui.components.NexusSecondaryButton
 import io.nexus.ui.components.NexusSectionHeader
 import io.nexus.ui.components.NexusTag
 import io.nexus.ui.components.StatusBadge
@@ -74,11 +76,15 @@ public fun SearchScreen(
     loaded: Boolean,
     error: String?,
     hasMore: Boolean,
+    providersPending: Boolean,
+    cancelling: Boolean,
+    cancelled: Boolean,
     onSearch: (String) -> Unit,
     onSortChange: (SearchSort) -> Unit,
     onCategoryChange: (PublicationCategory?) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
+    onCancel: () -> Unit,
     onClear: () -> Unit,
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -169,7 +175,13 @@ public fun SearchScreen(
         NexusGroupLabel(text = strings.searchSortLabel)
         SortFilter(sort = sort, onSortChange = onSortChange)
         if (coverage != null) {
-            CoverageSummary(coverage = coverage)
+            CoverageSummary(
+                coverage = coverage,
+                providersPending = providersPending,
+                cancelling = cancelling,
+                cancelled = cancelled,
+                onCancel = onCancel,
+            )
         }
         when {
             error != null -> {
@@ -185,6 +197,13 @@ public fun SearchScreen(
 
             !loaded -> {
                 SearchLoadingCard()
+            }
+
+            items.isEmpty() && providersPending -> {
+                NexusInlineEmpty(
+                    title = strings.searchProvidersPendingTitle,
+                    body = strings.searchProvidersPendingBody,
+                )
             }
 
             items.isEmpty() -> {
@@ -265,27 +284,111 @@ private fun SortFilter(
 }
 
 @Composable
-private fun CoverageSummary(coverage: SearchCoverage) {
+private fun CoverageSummary(
+    coverage: SearchCoverage,
+    providersPending: Boolean,
+    cancelling: Boolean,
+    cancelled: Boolean,
+    onCancel: () -> Unit,
+) {
     val strings = LocalNexusStrings.current
-    if (coverage.label.isNotBlank()) {
-        Text(
-            text = coverage.label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    NexusCard(modifier = Modifier.fillMaxWidth()) {
+        if (coverage.label.isNotBlank()) {
+            Text(
+                text = coverage.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (coverage.distributed) {
+            Text(
+                text =
+                    strings.searchCoverageDistributed(
+                        coverage.providersSucceeded,
+                        coverage.providersQueried,
+                    ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                text = strings.searchCoverageLocalOnly,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (coverage.mayBeIncomplete) {
+            Text(
+                text = strings.searchCoverageMayBeIncomplete,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (providersPending) {
+            Text(
+                text = strings.searchCoveragePending,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            NexusSecondaryButton(
+                text = if (cancelling) strings.searchCancellingProviders else strings.searchCancelProviders,
+                onClick = onCancel,
+                enabled = !cancelling,
+            )
+        }
+        if (cancelled) {
+            Text(
+                text = strings.searchCancelledProviders,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (coverage.providers.isNotEmpty()) {
+            NexusGroupLabel(text = strings.searchProvidersTitle)
+            coverage.providers.forEach { provider -> ProviderRow(provider = provider) }
+        }
+    }
+}
+
+@Composable
+private fun ProviderRow(provider: SearchProviderCoverage) {
+    val strings = LocalNexusStrings.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = shortId(provider.providerId),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = strings.searchProviderRecords(provider.records),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        StatusBadge(
+            text = providerStateLabel(provider.state, strings),
+            tone = providerStateTone(provider.state),
+            icon = providerStateIcon(provider.state),
         )
     }
-    if (!coverage.distributed) {
+    val detail = provider.detail
+    if (!detail.isNullOrBlank() && provider.state != "ok") {
         Text(
-            text = strings.searchCoverageLocalOnly,
+            text = detail,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    if (coverage.mayBeIncomplete) {
-        Text(
-            text = strings.searchCoverageMayBeIncomplete,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -568,4 +671,32 @@ private fun availabilityIcon(availability: PublicationAvailability) =
         PublicationAvailability.UNKNOWN,
         PublicationAvailability.RECORD_ONLY,
         -> NexusIcons.Info
+    }
+
+private fun providerStateLabel(
+    state: String,
+    strings: NexusStrings,
+): String =
+    when (state) {
+        "ok" -> strings.searchProviderOk
+        "failed" -> strings.searchProviderFailed
+        "timeout" -> strings.searchProviderTimeout
+        "unavailable" -> strings.searchProviderUnavailable
+        "unsupported" -> strings.searchProviderUnsupported
+        "truncated" -> strings.searchProviderTruncated
+        else -> state
+    }
+
+private fun providerStateTone(state: String): StatusTone =
+    when (state) {
+        "ok" -> StatusTone.AVAILABLE
+        "truncated" -> StatusTone.NEUTRAL
+        else -> StatusTone.CAUTION
+    }
+
+private fun providerStateIcon(state: String) =
+    when (state) {
+        "ok" -> NexusIcons.Check
+        "truncated" -> NexusIcons.Info
+        else -> NexusIcons.Warning
     }

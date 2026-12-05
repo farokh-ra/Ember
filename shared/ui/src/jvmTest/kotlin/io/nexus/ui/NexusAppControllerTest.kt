@@ -64,11 +64,15 @@ import io.nexus.core.api.ReplicaState
 import io.nexus.core.api.ReplicaUsage
 import io.nexus.core.api.SearchCancelOutcome
 import io.nexus.core.api.SearchCancelResult
+import io.nexus.core.api.SearchConflict
+import io.nexus.core.api.SearchConflictUpdate
 import io.nexus.core.api.SearchCoverage
+import io.nexus.core.api.SearchEvent
 import io.nexus.core.api.SearchGateway
 import io.nexus.core.api.SearchItem
 import io.nexus.core.api.SearchKind
 import io.nexus.core.api.SearchPage
+import io.nexus.core.api.SearchProviderCoverage
 import io.nexus.core.api.SearchRequest
 import io.nexus.core.api.SearchSort
 import io.nexus.core.api.SearchSource
@@ -687,6 +691,196 @@ class NexusAppControllerTest {
             assertEquals("p1", gateway.lastCursor)
             assertFalse(controller.searchHasMore)
             assertEquals(2, gateway.calls)
+        }
+
+    @Test
+    fun searchEventsMergeProviderRowsAndKeepFinalCoverage() =
+        runBlocking {
+            val gateway = FakeSearchGateway(pages = mutableListOf(searchPage(listOf(searchItem("a")))))
+            val controller = NexusAppController(InMemoryThemeStore(), searchGateway = gateway)
+            val local = searchItem("a")
+            controller.search("garden")
+
+            val provider = searchItem("b").copy(source = SearchSource.PROVIDER)
+            val coverage = distributedCoverage()
+            controller.applySearchEvent(
+                SearchEvent.ResultPage(
+                    opId = 41,
+                    queryHash = "hash",
+                    providerId = "peer-index",
+                    items = listOf(provider, local.copy(title = "Duplicate row")),
+                    conflicts =
+                        listOf(
+                            SearchConflictUpdate(
+                                kind = SearchKind.PUBLICATION,
+                                recordId = "record-b",
+                                conflicts = listOf(SearchConflict("revision_conflict", "newer revision")),
+                            ),
+                        ),
+                    coverage = coverage,
+                ),
+            )
+
+            assertEquals(listOf("record-a", "record-b"), controller.searchItems.map { it.recordId })
+            assertEquals(SearchSource.PROVIDER, controller.searchItems[1].source)
+            assertEquals("newer revision", controller.searchItems[1].conflicts.single().detail)
+            assertEquals(7, controller.searchTotalMatches)
+            assertEquals("Distributed index", controller.searchCoverage?.label)
+            assertTrue(controller.searchProvidersPending)
+
+            controller.applySearchEvent(
+                SearchEvent.Completed(
+                    opId = 41,
+                    queryHash = "hash",
+                    coverage = coverage,
+                    newResults = 1,
+                    rejectedRecords = 0,
+                    ignoredRecords = 0,
+                    conflictCount = 1,
+                    cancelled = true,
+                    elapsedMillis = 1_200,
+                ),
+            )
+
+            assertFalse(controller.searchProvidersPending)
+            assertTrue(controller.searchCancelled)
+            assertEquals(2, controller.searchCoverage?.providersSucceeded)
+        }
+
+    @Test
+    fun providerOnlyResultsAppearWhileProvidersArePending() =
+        runBlocking {
+            val gateway = FakeSearchGateway(pages = mutableListOf(searchPage(emptyList())))
+            val controller = NexusAppController(InMemoryThemeStore(), searchGateway = gateway)
+            controller.search("garden")
+            assertTrue(controller.searchItems.isEmpty())
+            assertFalse(controller.searchProvidersPending)
+
+            val coverage = distributedCoverage()
+            controller.applySearchEvent(
+                SearchEvent.ResultPage(
+                    opId = 41,
+                    queryHash = "hash",
+                    providerId = "peer-index",
+                    items = listOf(searchItem("b").copy(source = SearchSource.PROVIDER)),
+                    conflicts = emptyList(),
+                    coverage = coverage,
+                ),
+            )
+
+            assertEquals(listOf("record-b"), controller.searchItems.map { it.recordId })
+            assertTrue(controller.searchProvidersPending)
+
+            controller.applySearchEvent(
+                SearchEvent.Completed(
+                    opId = 41,
+                    queryHash = "hash",
+                    coverage = coverage,
+                    newResults = 1,
+                    rejectedRecords = 0,
+                    ignoredRecords = 0,
+                    conflictCount = 0,
+                    cancelled = false,
+                    elapsedMillis = 25,
+                ),
+            )
+
+            assertFalse(controller.searchProvidersPending)
+            assertFalse(controller.searchCancelled)
+
+            controller.clearSearch()
+            assertTrue(controller.searchItems.isEmpty())
+            assertFalse(controller.searchProvidersPending)
+            assertFalse(controller.searchCancelled)
+        }
+
+    @Test
+    fun searchEventsForAnotherOperationOrQueryAreIgnored() =
+        runBlocking {
+            val gateway = FakeSearchGateway(pages = mutableListOf(searchPage(listOf(searchItem("a")))))
+            val controller = NexusAppController(InMemoryThemeStore(), searchGateway = gateway)
+            controller.search("garden")
+
+            controller.applySearchEvent(
+                SearchEvent.ResultPage(
+                    opId = 99,
+                    queryHash = "hash",
+                    providerId = "peer-stale",
+                    items = listOf(searchItem("stale")),
+                    conflicts = emptyList(),
+                    coverage = distributedCoverage(),
+                ),
+            )
+            controller.applySearchEvent(
+                SearchEvent.ResultPage(
+                    opId = 41,
+                    queryHash = "other-hash",
+                    providerId = "peer-other",
+                    items = listOf(searchItem("other")),
+                    conflicts = emptyList(),
+                    coverage = distributedCoverage(),
+                ),
+            )
+
+            assertEquals(listOf("record-a"), controller.searchItems.map { it.recordId })
+            assertFalse(controller.searchProvidersPending)
+        }
+
+    @Test
+    fun searchEventArrivingBeforeThePageIsReplayedAfterIt() =
+        runBlocking {
+            var controller: NexusAppController? = null
+            val coverage = distributedCoverage()
+            val gateway =
+                object : SearchGateway {
+                    override suspend fun search(
+                        request: SearchRequest,
+                        cursor: String?,
+                        limit: Int,
+                    ): SearchPage {
+                        controller?.applySearchEvent(
+                            SearchEvent.Completed(
+                                opId = 41,
+                                queryHash = "hash",
+                                coverage = coverage,
+                                newResults = 0,
+                                rejectedRecords = 0,
+                                ignoredRecords = 0,
+                                conflictCount = 0,
+                                cancelled = true,
+                                elapsedMillis = 50,
+                            ),
+                        )
+                        return searchPage(listOf(searchItem("a")))
+                    }
+
+                    override suspend fun cancel(opId: Long): SearchCancelResult =
+                        SearchCancelResult(opId, SearchCancelOutcome.ALREADY_TERMINAL, false)
+                }
+            val created = NexusAppController(InMemoryThemeStore(), searchGateway = gateway)
+            controller = created
+
+            created.search("garden")
+
+            assertTrue(created.searchCancelled)
+            assertEquals("Distributed index", created.searchCoverage?.label)
+            assertFalse(created.searchProvidersPending)
+        }
+
+    @Test
+    fun cancellingSearchTargetsTheCurrentOperation() =
+        runBlocking {
+            val gateway = FakeSearchGateway(pages = mutableListOf(searchPage(listOf(searchItem("a")))))
+            val controller = NexusAppController(InMemoryThemeStore(), searchGateway = gateway)
+            controller.search("garden")
+
+            controller.cancelSearch()
+
+            assertEquals(41L, gateway.cancelledOpId)
+            assertFalse(controller.searchCancelling)
+
+            val missing = NexusAppController(InMemoryThemeStore())
+            missing.cancelSearch()
         }
 
     @Test
@@ -1388,6 +1582,8 @@ class NexusAppControllerTest {
             private set
         var lastCursor: String? = null
             private set
+        var cancelledOpId: Long? = null
+            private set
 
         override suspend fun search(
             request: SearchRequest,
@@ -1404,8 +1600,10 @@ class NexusAppControllerTest {
             return pages.getOrElse(index) { pages.last() }
         }
 
-        override suspend fun cancel(opId: Long): SearchCancelResult =
-            SearchCancelResult(opId, SearchCancelOutcome.ALREADY_TERMINAL, false)
+        override suspend fun cancel(opId: Long): SearchCancelResult {
+            cancelledOpId = opId
+            return SearchCancelResult(opId, SearchCancelOutcome.ALREADY_TERMINAL, false)
+        }
     }
 
     private class FakeNetworkGateway(
@@ -1996,5 +2194,19 @@ private fun searchPage(
                 deadlineMillis = 10_000,
                 notes = listOf("networking_disabled"),
                 providers = emptyList(),
+            ),
+    )
+
+private fun distributedCoverage(): SearchCoverage =
+    searchPage(emptyList()).coverage!!.copy(
+        label = "Distributed index",
+        distributed = true,
+        mayBeIncomplete = false,
+        providersQueried = 2,
+        providersSucceeded = 2,
+        providers =
+            listOf(
+                SearchProviderCoverage("peer-index", "ok", 2, null),
+                SearchProviderCoverage("peer-second", "ok", 1, null),
             ),
     )
