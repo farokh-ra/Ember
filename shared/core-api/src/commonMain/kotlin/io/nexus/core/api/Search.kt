@@ -1,5 +1,8 @@
 package io.nexus.core.api
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
 /** Record kinds a search can return. */
 public enum class SearchKind(
     public val wire: String,
@@ -190,16 +193,86 @@ public data class SearchCancelResult(
 )
 
 /**
+ * Conflict metadata the core attached to one already-returned row.
+ *
+ * Provider merges can add conflicts to a record the first page already
+ * returned, so the update is keyed by kind and record ID rather than by row
+ * position.
+ */
+public data class SearchConflictUpdate(
+    public val kind: SearchKind,
+    public val recordId: String,
+    public val conflicts: List<SearchConflict>,
+)
+
+/**
+ * Progress events the core emits while a distributed search runs.
+ *
+ * The first page is always local and returns before any provider work starts.
+ * Every provider that answers with verified records produces one
+ * [SearchEvent.ResultPage]; the operation then ends with exactly one
+ * [SearchEvent.Completed], including when there was no provider work at all.
+ */
+public sealed interface SearchEvent {
+    /** Operation ID the core assigned to the search. */
+    public val opId: Long
+
+    /** Stable hash of the normalized query this event belongs to. */
+    public val queryHash: String
+
+    /**
+     * New verified rows from one optional index provider.
+     *
+     * [coverage] is the core's coverage snapshot after this provider answered;
+     * [items] contains only rows the local page did not already return.
+     */
+    public data class ResultPage(
+        override val opId: Long,
+        override val queryHash: String,
+        public val providerId: String,
+        public val items: List<SearchItem>,
+        public val conflicts: List<SearchConflictUpdate>,
+        public val coverage: SearchCoverage?,
+    ) : SearchEvent
+
+    /**
+     * Terminal event for one search operation.
+     *
+     * [coverage] is final and includes every provider that was queried.
+     * Counters are the core's own accounting for diagnostics; the UI should
+     * describe them as observed, not as a complete network census.
+     */
+    public data class Completed(
+        override val opId: Long,
+        override val queryHash: String,
+        public val coverage: SearchCoverage?,
+        public val newResults: Int,
+        public val rejectedRecords: Int,
+        public val ignoredRecords: Int,
+        public val conflictCount: Int,
+        public val cancelled: Boolean,
+        public val elapsedMillis: Long,
+    ) : SearchEvent
+}
+
+/**
  * The verified search surface the UI can use without native handles.
  *
  * Local results come from the verified index and are returned before any
  * provider work starts. Optional providers are contacted only while the core
  * reports its network `online`; without a connected peer `distributed` stays
- * false and no remote record can appear. Provider fan-out events are not
- * surfaced yet, so a distributed search shows the local page with coverage
- * marked pending until the query is run again.
+ * false and no remote record can appear. When providers are contacted their
+ * verified additions stream through [searchEvents], ending with one completion
+ * event and a final coverage snapshot.
  */
 public interface SearchGateway {
+    /**
+     * Provider additions and the terminal completion event for active searches.
+     *
+     * Gateways that do not stream events keep the default empty flow.
+     */
+    public val searchEvents: Flow<SearchEvent> get() = emptyFlow()
+
     /**
      * Runs one search. Pass the returned cursor back unchanged to read the next
      * page of the same query.

@@ -21,6 +21,15 @@ public data class NativeConfig(
     public val dhtMode: String = "client",
     /** Managed storage quota in bytes. */
     public val quotaBytes: ULong = DEFAULT_QUOTA_BYTES,
+    /**
+     * Whether this node announces itself as an optional search index provider.
+     *
+     * The role is off by default and is only useful with networking enabled and
+     * a reachable DHT server. A provider answers bounded searches from its
+     * verified index; it is not an authority and its results are re-verified by
+     * the requesting node.
+     */
+    public val searchProvider: Boolean = false,
     /** Whether `test.*` debug methods are exposed. */
     public val enableTestMethods: Boolean = false,
 ) {
@@ -36,6 +45,7 @@ public data class NativeConfig(
                 "network_enabled" to CborValue.Bool(networkEnabled),
                 "dht_mode" to CborValue.Text(dhtMode),
                 "quota_bytes" to CborValue.Unsigned(quotaBytes),
+                "search_provider" to CborValue.Bool(searchProvider),
                 "enable_test_methods" to CborValue.Bool(enableTestMethods),
             ),
             CborLimits.Config,

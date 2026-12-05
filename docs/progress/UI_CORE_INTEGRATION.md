@@ -1,8 +1,8 @@
-# UI and Core Integration: Slices 0-10 Evidence
+# UI and Core Integration: Slices 0-12 Evidence
 
-**Status:** slices 0-10 complete
-**Branch:** `feat/27-network-enablement`, PR targets `main`
-**Last updated:** 2026-12-02
+**Status:** slices 0-12 complete in code; slice 12 gate pending
+**Branch:** `feat/29-provider-search-ui`, PR targets `main`
+**Last updated:** 2026-12-05
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
 the Rust core: the screens rendered demo data and the shells never created a
@@ -28,6 +28,7 @@ is disabled describe those earlier builds, not the current one.
 | 9 | Packaged end-to-end flow on Windows, then Android | Complete |
 | 10 | Real networking, live network events, and honest fallback copy in both shells | Complete |
 | 11 | Two-node publish, lookup by ID, download, and library listing | Complete |
+| 12 | Search provider fan-out, final coverage, cancellation, and download from a provider result | Complete in code; gate pending |
 
 ## 2. Slice 0: core lifecycle
 
@@ -317,12 +318,12 @@ Behaviour:
   yet; publication results open the real file-details screen.
 - The coverage banner repeats the core's label and states that no provider
   contributed rows at this slice, while networking was disabled. It also says
-  the local candidate set is bounded, so results may be incomplete. Slice 10
-  turns networking on but still does not consume provider fan-out events, so the
-  banner remains accurate about what the UI can show.
-- `search.cancel` is implemented and tested in the gateway. The screen does not
-  expose a cancel control because local searches finish synchronously in this
-  build; provider streaming is not surfaced yet.
+  the local candidate set is bounded, so results may be incomplete. Slice 12
+  consumes the provider fan-out, so the banner now reflects final provider
+  coverage instead of the slice 7 local-only state.
+- `search.cancel` is implemented and tested in the gateway. Slice 12 exposes a
+  stop control while providers are still being queried; at this slice local
+  searches finished synchronously, so no control was offered.
 
 ## 10. Slice 8: network status and settings from core state
 
@@ -441,9 +442,10 @@ Behaviour:
 - Entry points stay editable while the core runs its networking layer. The core
   validates each multiaddr; the screen reports a refusal instead of implying a
   connection.
-- The search provider fan-out is still not consumed by the UI. Provider rows,
-  remote coverage, and provider failures therefore remain unrendered, and the
-  coverage banner says the local candidate set is bounded.
+- Slice 10 still did not consume the search provider fan-out. Provider rows,
+  remote coverage, and provider failures stayed unrendered, and the coverage
+  banner described the local candidate set. Slice 12 adds that consumption;
+  this section records the slice 10 state.
 - On Android, `libp2p-dns` resolves names through `hickory-resolver`, which asks
   `ndk-context` for the platform `ConnectivityManager`. Without a registered
   context the driver thread panicked with "android context was not initialized",
@@ -494,8 +496,8 @@ Behaviour:
   The details screen then shows the signed title, size, and provider count, and
   the Download action passes the known provider peer IDs to `download.start`.
   Opening a record that is already local keeps the existing local-details view.
-- Distributed discovery is still not surfaced: manual ID entry is the only way
-  to open a publication from another device, and the screen says so.
+- At this slice distributed discovery was not surfaced: manual ID entry was the
+  only way to open a publication from another device, and the screen said so.
 - `publication.lookup` returns the signed record and the provider set the DHT
   knows. Both nodes must run with DHT `server`; a client-only node can resolve
   records but cannot store the provider record that publishing creates.
@@ -538,7 +540,75 @@ Evidence (packaged distributable, two instances on one Windows 10 host):
   The lookup must run while the connection is up; this is existing network
   behaviour, not new to this slice.
 
-## 14. Verification
+## 14. Slice 12: distributed search results and a download path
+
+| Change | Location |
+|---|---|
+| `SearchEvent` (`ResultPage`, `Completed`), `SearchConflictUpdate`, and `SearchGateway.searchEvents` | `shared/core-api/.../Search.kt` |
+| Core-host collection of `search.result_page` and `search.completed`, plus conflict, item, and coverage decoding | `shared/core-client/.../CoreHost.kt` |
+| `search_provider` in the native config map | `shared/core-client/.../NativeConfig.kt` |
+| Provider-row merge, final coverage, deferred early events, operation guard, and cancel action | `shared/ui/.../NexusAppController.kt` |
+| Provider coverage card, per-provider state rows, pending body, and stop control | `shared/ui/.../screens/SearchScreen.kt` |
+| Live `searchEvents` collection in the app | `shared/ui/.../NexusApp.kt` |
+| Provider, pending, and cancellation copy | `shared/ui/.../resources/NexusStrings.kt` |
+| `EMBER_SEARCH_PROVIDER` test hook and `search`/`search_cancel` debug commands | `apps/desktopApp/.../Main.kt`, `DevHooks.kt` |
+
+Behaviour:
+
+- The first page is still the verified local page and returns before any
+  provider work starts. Local rows are shown immediately with coverage marked
+  pending.
+- Each provider that answers with verified records streams one
+  `search.result_page`. The controller merges rows by kind and record ID, so a
+  provider cannot duplicate a local row, and applies conflict updates to rows
+  that were already visible. Verified rows from a provider carry the
+  "From provider" badge.
+- Exactly one `search.completed` ends the operation. Its coverage is final and
+  includes every provider that was queried, so the coverage card stops pending
+  and shows the succeeded/queried counts plus per-provider state and redacted
+  detail.
+- An event that arrives before the first page records the operation ID is held
+  in a bounded queue and replayed after the page returns. Events for another
+  operation or query hash are ignored.
+- A stop control is offered while providers are pending. It calls
+  `search.cancel`; cancellation is best effort, already received rows stay, and
+  the terminal event reports whether the search was cancelled.
+- When local rows are empty and providers are still pending, the screen says it
+  is checking providers instead of claiming there are no matching records.
+- A provider result is a normal publication row: opening it runs
+  `publication.lookup`, and the details screen offers Download when the lookup
+  reports providers. That is the normal download entry point; the manual
+  publication-ID card on Downloads remains the fallback when the ID is already
+  known.
+- The provider role stays opt-in. The shipped build does not set
+  `search_provider`, so a default node searches and downloads but does not
+  answer other peers' index requests. The desktop `EMBER_SEARCH_PROVIDER` hook
+  exists for a local two-node proof.
+- Explore remains local-only by the core contract (`discovery.explore` is a
+  synchronous local query). This slice does not change that contract; remote
+  discovery is the Search provider path.
+- Publish, hosting, and the two-node lookup/download loop from slice 11 are
+  unchanged.
+
+Verification status:
+
+- Kotlin unit coverage was added for provider-row merge, final coverage,
+  conflict updates, stale-event rejection, early-event replay, cancellation
+  targeting, and the provider-only pending state.
+- The full local gate was not rerun in the environment that prepared this
+  entry: the pinned JDK, Rust toolchain, and Android SDK were absent. Run
+  `.\scripts\build-native.ps1 -Target Windows -Configuration Release` and
+  `.\scripts\build.ps1 -SkipNative -WithDependencyScan` before merge.
+- A live provider run was not performed. No bootstrap peer, relay, or index
+  provider was available, so the distributed path is exercised by fakes and
+  decoding tests only.
+
+## 15. Verification
+
+Slice 12 was not gated in the environment that prepared this entry. The pinned
+JDK, Rust toolchain, Android SDK, and native artifacts were absent, so the
+commands below are the slice 11 record and the slice 12 gate still needs a run
+on a prepared machine.
 
 Local gate on 2026-12-04 (slice 11):
 
@@ -633,7 +703,7 @@ RUSTSEC-2026-0620 exception was removed from `deny.toml` and
 gate's `yanked = "deny"` policy rejected; the lock moved to 0.2.19. Neither
 change required a code edit or a relaxed policy.
 
-## 15. Not verified
+## 16. Not verified
 
 - The DPAPI path ran only on Windows 10 Pro 22H2, and the Android Keystore path
   only on an emulator image. Neither was exercised on Windows 11, a physical
@@ -695,16 +765,20 @@ change required a code edit or a relaxed policy.
   fakes, not by a live transfer.
 - Multi-gigabyte downloads, disk exhaustion, corrupt chunks, source churn
   mid-transfer, and resume after process death were not exercised.
-- Explore is local-only, so remote discovery, provider failures, partial remote
-  coverage, and cross-peer results were not exercised at all.
+- Explore is local-only by the core contract, so remote discovery and cross-peer
+  Explore results are not implemented. Provider failures and partial remote
+  coverage belong to Search and were not exercised live there either.
 - Seeded shuffle across many pages, the 500-row cap, and large category counts
   were not exercised against a populated local index.
 - Very large summaries and tags, non-ASCII titles, and tombstoned records were
   not rendered in Explore on a packaged build.
-- Search is local-only in this build. Provider rows, remote coverage, provider
-  failures, and partial remote results were not exercised: networking is on, but
-  no peer or provider was reachable, and the UI does not consume provider
-  fan-out events yet.
+- Search provider fan-out is consumed and covered by decoding and controller
+  tests, but no live provider was reachable. Provider rows, remote coverage,
+  provider failures, partial remote results, provider churn, and a provider going
+  offline between search and download were not exercised on a packaged build.
+- The optional index-provider role was enabled only through the desktop
+  `EMBER_SEARCH_PROVIDER` test hook. The product exposes no setting for it, so a
+  packaged node never answered another node's index requests.
 - Large local indexes near the 20-row page size and 500-row controller cap,
   cursor behaviour while the index changes mid-listing, and ranking ties were
   not exercised against populated data.
@@ -712,8 +786,10 @@ change required a code edit or a relaxed policy.
   unit tests and core validation only, not typed into a packaged build.
 - The category and ordering filters, the "load more" boundary, and the empty
   and error states were not exercised on a packaged build.
-- `search.cancel` is covered at the gateway and core level. No UI control calls
-  it, so cancellation was never exercised from the screen.
+- `search.cancel` is covered at the gateway, core, and controller level. The
+  screen exposes the stop control, but cancellation was not exercised against a
+  live provider, so the visible "stopped" state was not observed on a packaged
+  build.
 - Production signing was not available: the Android APK was a debug build and
   the Windows executable was unsigned, so nothing was released or distributed.
 - Windows evidence is Windows 10 Pro 22H2 only. Windows 11 was not run, and the
@@ -758,25 +834,33 @@ change required a code edit or a relaxed policy.
   that completes after process restart, and a download whose verification fails
   were not exercised through the new library path.
 
-## 16. Next slice
+## 17. Next slice
 
 Slice 10 turned on the core's networking layer in both shells and wired its
-state and peer events into the UI. Both platforms now report a real listener,
-peer ID, transports, and listen addresses, and the copy tells the operator when
-no entry point is configured. The Android run exposed a real start failure
+state and peer events into the UI. Both platforms reported a real listener,
+peer ID, transports, and listen addresses, and the copy told the operator when
+no entry point was configured. The Android run exposed a real start failure
 (missing `ndk-context`) that the previous timeout hid; it is fixed and the same
 APK now listens.
 
 Slice 11 closed the loop across two independent packaged nodes: a publication
 created on one node was resolved by ID on the other, downloaded, verified, and
 listed in its library. The run also fixed a real store gap, because a completed
-download previously kept its bytes but never entered the library. Distributed
-discovery, provider fan-out in Search, and a normal entry point for downloads
-remain UI work.
+download previously kept its bytes but never entered the library.
 
-No bootstrap peer or relay ships with the build, so two nodes still need a
-manually wired entry point, and a public network needs bootstrap and relay
-infrastructure. The remaining work is the honest list in section 15: production
-signing, real devices, Windows 11, poor networks, Doze and sleep-wake, soak and
-low-memory runs, closed alpha or beta, interoperability, public infrastructure,
-and a decision on the packaged close hang.
+Slice 12 consumes the search provider fan-out that already existed in the core.
+Provider rows merge into the visible results, final coverage and per-provider
+state replace the pending banner, an early-event queue keeps the first page and
+the completion event ordered, and a stop control cancels provider work. A
+provider result is a normal publication row, so opening it and downloading it
+from the details screen is now the normal download path; the manual ID card is
+the fallback. Explore stays local-only by the core contract, and the index
+provider role stays opt-in.
+
+The remaining work is the honest list in section 16: run the slice 12 gate on a
+prepared machine, perform a live provider run (ideally two packaged nodes with
+one opted into the provider role), then close the launch gate items that need
+humans: production signing, real devices, Windows 11, poor networks, Doze and
+sleep-wake, soak and low-memory runs, closed alpha or beta, independent
+interoperability, public bootstrap and relay infrastructure, and a decision on
+the packaged close hang.
