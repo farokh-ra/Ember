@@ -723,7 +723,13 @@ class NexusAppControllerTest {
 
             assertEquals(listOf("record-a", "record-b"), controller.searchItems.map { it.recordId })
             assertEquals(SearchSource.PROVIDER, controller.searchItems[1].source)
-            assertEquals("newer revision", controller.searchItems[1].conflicts.single().detail)
+            assertEquals(
+                "newer revision",
+                controller.searchItems[1]
+                    .conflicts
+                    .single()
+                    .detail,
+            )
             assertEquals(7, controller.searchTotalMatches)
             assertEquals("Distributed index", controller.searchCoverage?.label)
             assertTrue(controller.searchProvidersPending)

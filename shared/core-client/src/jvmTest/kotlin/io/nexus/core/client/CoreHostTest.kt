@@ -534,7 +534,14 @@ class CoreHostTest {
                 val item = page.items.single()
                 assertEquals(SearchSource.PROVIDER, item.source)
                 assertEquals("nx1pubprovider", item.recordId)
-                assertEquals("revision_conflict", page.conflicts.single().conflicts.single().code)
+                assertEquals(
+                    "revision_conflict",
+                    page.conflicts
+                        .single()
+                        .conflicts
+                        .single()
+                        .code,
+                )
                 assertEquals(2, page.coverage?.providersSucceeded)
 
                 val completed = assertIs<SearchEvent.Completed>(events[1])
