@@ -1262,8 +1262,11 @@ public class CoreHost(
     }
 
     private fun decodeSearchConflictUpdate(value: CborValue): SearchConflictUpdate? {
-        val kind = SearchKind.fromWire(value.text("kind")) ?: return null
-        val recordId = value.text("record_id") ?: return null
+        val kind = SearchKind.fromWire(value.text("kind"))
+        val recordId = value.text("record_id")
+        if (kind == null || recordId == null) {
+            return null
+        }
         val conflicts =
             (value.mapGet("conflicts") as? CborValue.Array)
                 ?.values
