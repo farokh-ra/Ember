@@ -296,17 +296,21 @@ private suspend fun collectSearchEvents(
     events: Channel<SearchEvent>,
     opId: Long,
     queryHash: String,
-): List<SearchEvent> =
+): List<SearchEvent> {
+    val collected = mutableListOf<SearchEvent>()
     withTimeoutOrNull(SEARCH_EVENT_TIMEOUT_MS) {
-        val collected = mutableListOf<SearchEvent>()
         while (true) {
             val event = events.receive()
-            if (event.opId != opId || event.queryHash != queryHash) continue
-            collected += event
-            if (event is SearchEvent.Completed) break
+            if (event.opId == opId && event.queryHash == queryHash) {
+                collected += event
+                if (event is SearchEvent.Completed) {
+                    return@withTimeoutOrNull
+                }
+            }
         }
-        collected
-    }.orEmpty()
+    }
+    return collected
+}
 
 private fun coverageText(coverage: SearchCoverage): String =
     buildString {

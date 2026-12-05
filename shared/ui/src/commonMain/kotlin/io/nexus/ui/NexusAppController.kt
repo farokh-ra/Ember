@@ -775,9 +775,9 @@ public class NexusAppController(
      * the terminal [SearchEvent.Completed] reports whether providers stopped.
      */
     public suspend fun cancelSearch() {
-        val gateway = searchGateway ?: return
-        val opId = searchOpId ?: return
-        if (searchCancelling) {
+        val gateway = searchGateway
+        val opId = searchOpId
+        if (gateway == null || opId == null || searchCancelling) {
             return
         }
         searchCancelling = true
@@ -910,6 +910,16 @@ public class NexusAppController(
         deferredSearchEvents.clear()
     }
 
+    private fun prepareSearchReset() {
+        searchNextCursor = null
+        searchQueryHash = null
+        searchOpId = null
+        searchOpIds.clear()
+        deferredSearchEvents.clear()
+        searchProvidersPending = false
+        searchCancelled = false
+    }
+
     @Suppress("TooGenericExceptionCaught")
     private suspend fun loadSearch(reset: Boolean) {
         val gateway = searchGateway
@@ -922,13 +932,7 @@ public class NexusAppController(
         searchLoading = true
         searchError = null
         if (reset) {
-            searchNextCursor = null
-            searchQueryHash = null
-            searchOpId = null
-            searchOpIds.clear()
-            deferredSearchEvents.clear()
-            searchProvidersPending = false
-            searchCancelled = false
+            prepareSearchReset()
         }
         try {
             val page =
