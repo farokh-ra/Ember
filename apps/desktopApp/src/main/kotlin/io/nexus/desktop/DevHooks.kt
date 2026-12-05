@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package io.nexus.desktop
 
 import androidx.compose.runtime.Composable
