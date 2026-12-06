@@ -1,8 +1,9 @@
 # UI and Core Integration: Slices 0-12 Evidence
 
-**Status:** slices 0-12 complete in code; slice 12 gate pending
+**Status:** slices 0-12 complete in code; slice 12 committed as `121a301` and
+pushed to `origin/feat/29-provider-search-ui`; slice 12 gate pending
 **Branch:** `feat/29-provider-search-ui`, PR targets `main`
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-06
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
 the Rust core: the screens rendered demo data and the shells never created a
@@ -28,7 +29,7 @@ is disabled describe those earlier builds, not the current one.
 | 9 | Packaged end-to-end flow on Windows, then Android | Complete |
 | 10 | Real networking, live network events, and honest fallback copy in both shells | Complete |
 | 11 | Two-node publish, lookup by ID, download, and library listing | Complete |
-| 12 | Search provider fan-out, final coverage, cancellation, and download from a provider result | Complete in code; gate pending |
+| 12 | Search provider fan-out, final coverage, cancellation, and download from a provider result | Complete in code (commit `121a301`, pushed to origin); gate pending |
 
 ## 2. Slice 0: core lifecycle
 

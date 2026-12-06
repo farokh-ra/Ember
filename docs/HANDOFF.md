@@ -2,12 +2,14 @@
 
 **Current stage:** none in the roadmap; post-roadmap UI/core integration is complete through slice 12 in code
 **Stage status:** Repository deliverables complete; public launch blocked
-**Last updated:** 2026-12-05
-**Branch:** `feat/29-provider-search-ui`, based on `main` at `440edea`
+**Last updated:** 2026-12-06
+**Branch:** `feat/29-provider-search-ui`, based on `main` at `440edea`, commit
+`121a301` pushed to `origin/feat/29-provider-search-ui`
 **Pull requests:** #44 (`docs/agent-desktop-rule` -> `main`) is merged as
-`440edea`; the slice 12 provider-search pull request is pending
-**Next stage:** none in the roadmap; run the slice 12 gate and continue launch
-readiness and maintenance
+`440edea`; the slice 12 provider-search pull request is ready to be created
+from `feat/29-provider-search-ui` -> `main`
+**Next stage:** none in the roadmap; create the slice 12 PR, run the slice 12
+gate, then continue launch readiness and maintenance
 
 ## Post-roadmap UI/core integration
 
@@ -28,7 +30,8 @@ reached slice 12:
   downloaded from the details screen. Explore remains local-only by the core
   contract, and the optional index-provider role remains opt-in.
 
-Slice 12 is complete in code but its full local gate was not rerun in the
+Slice 12 is complete in code (commit `121a301`, pushed to
+`origin/feat/29-provider-search-ui`) but its full local gate was not rerun in the
 environment that prepared the entry: the pinned JDK, Rust toolchain, and Android
 SDK were absent. Run the native build and the full gate before merge. No live
 provider or two-node provider run was performed.
