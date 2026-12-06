@@ -3,13 +3,13 @@
 **Current stage:** none in the roadmap; post-roadmap UI/core integration is complete through slice 12 in code
 **Stage status:** Repository deliverables complete; public launch blocked
 **Last updated:** 2026-12-06
-**Branch:** `feat/29-provider-search-ui`, based on `main` at `440edea`, commit
-`121a301` pushed to `origin/feat/29-provider-search-ui`
+**Branch:** `feat/29-provider-search-ui`, based on `main` at `440edea`; slice 12
+commits pushed to `origin/feat/29-provider-search-ui`
 **Pull requests:** #44 (`docs/agent-desktop-rule` -> `main`) is merged as
-`440edea`; the slice 12 provider-search pull request is ready to be created
-from `feat/29-provider-search-ui` -> `main`
-**Next stage:** none in the roadmap; create the slice 12 PR, run the slice 12
-gate, then continue launch readiness and maintenance
+`440edea`; PR #46 (`feat/29-provider-search-ui` -> `main`) carries slice 12 and
+its CI fixes
+**Next stage:** none in the roadmap; rerun CI on PR #46, then continue launch
+readiness and maintenance
 
 ## Post-roadmap UI/core integration
 
@@ -29,11 +29,17 @@ reached slice 12:
   control cancels provider work, and a provider result can be opened and
   downloaded from the details screen. Explore remains local-only by the core
   contract, and the optional index-provider role remains opt-in.
+- The same commit replaces the demo Profile screen with the real signed profile
+  editor and a remote profile route. Local drafts and publish results come from
+  the core, and another identity's record resolves through `lookupProfile`.
 
-Slice 12 is complete in code (commit `121a301`, pushed to
-`origin/feat/29-provider-search-ui`) but its full local gate was not rerun in the
-environment that prepared the entry: the pinned JDK, Rust toolchain, and Android
-SDK were absent. Run the native build and the full gate before merge. No live
+Slice 12 is complete in code (commit `121a301`, plus CI fix commit `38b8401`) and
+pushed to `origin/feat/29-provider-search-ui` for PR #46. The Gradle portion of
+the gate was rerun on 2026-12-06 with JDK 21: `spotlessCheck` and `detekt`
+passed, all five shared JVM test suites passed (185 tests), and both
+`:apps:androidApp:assembleDebug` and `:apps:desktopApp:createDistributable`
+built. The full `build-native.ps1` and `build.ps1 -WithDependencyScan` commands
+were not rerun locally; CI covers the native and supply-chain jobs. No live
 provider or two-node provider run was performed.
 
 ## What Stage 20 adds
