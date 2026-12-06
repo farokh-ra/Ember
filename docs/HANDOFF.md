@@ -1,15 +1,15 @@
 # Ember Project Handoff
 
-**Current stage:** none in the roadmap; post-roadmap UI/core integration is complete through slice 12 in code
+**Current stage:** none in the roadmap; Stages 1-20 and post-roadmap slices
+0-12 are merged to `main`
 **Stage status:** Repository deliverables complete; public launch blocked
-**Last updated:** 2026-12-06
-**Branch:** `feat/29-provider-search-ui`, based on `main` at `440edea`; slice 12
-commits pushed to `origin/feat/29-provider-search-ui`
-**Pull requests:** #44 (`docs/agent-desktop-rule` -> `main`) is merged as
-`440edea`; PR #46 (`feat/29-provider-search-ui` -> `main`) carries slice 12 and
-its CI fixes
-**Next stage:** none in the roadmap; rerun CI on PR #46, then continue launch
-readiness and maintenance
+**Last updated:** 2026-12-07
+**Branch:** `main` at `605d640` (PR #46 merge)
+**Pull requests:** none open; PR #46 (`feat/29-provider-search-ui` -> `main`)
+merged slice 12, and PRs #26/#27/#28 merged Stage 19, Stage 20, and the
+launch-readiness follow-up
+**Next stage:** none in the roadmap; close the launch-readiness blockers before
+any public release
 
 ## Post-roadmap UI/core integration
 
@@ -33,14 +33,14 @@ reached slice 12:
   editor and a remote profile route. Local drafts and publish results come from
   the core, and another identity's record resolves through `lookupProfile`.
 
-Slice 12 is complete in code (commit `121a301`, plus CI fix commit `38b8401`) and
-pushed to `origin/feat/29-provider-search-ui` for PR #46. The Gradle portion of
-the gate was rerun on 2026-12-06 with JDK 21: `spotlessCheck` and `detekt`
-passed, all five shared JVM test suites passed (185 tests), and both
-`:apps:androidApp:assembleDebug` and `:apps:desktopApp:createDistributable`
-built. The full `build-native.ps1` and `build.ps1 -WithDependencyScan` commands
-were not rerun locally; CI covers the native and supply-chain jobs. No live
-provider or two-node provider run was performed.
+Slice 12 is merged to `main` as PR #46 (`605d640`), and main CI passed all seven
+jobs. The Gradle portion of the gate was rerun on 2026-12-06 with JDK 21:
+`spotlessCheck` and `detekt` passed, all five shared JVM test suites passed (185
+tests), and both `:apps:androidApp:assembleDebug` and
+`:apps:desktopApp:createDistributable` built. The full `build-native.ps1` and
+`build.ps1 -WithDependencyScan` commands were not rerun locally; CI covers the
+native and supply-chain jobs. No live provider or two-node provider run was
+performed.
 
 ## What Stage 20 adds
 
@@ -68,9 +68,10 @@ satisfy the production launch gate.
 
 ## Launch-readiness follow-up
 
-A change on `chore/20-launch-readiness`, open as PR #28 against
-`feat/19-release`, closes the repository-side supply-chain gap and fills the
-community files. It still does not publish a release.
+The launch-readiness change on `chore/20-launch-readiness` was merged as PR #28
+(`4f913c1`) into `feat/19-release`, then reached `main` with Stage 19/20 through
+PR #26. It closes the repository-side supply-chain gap and fills the community
+files. It still does not publish a release.
 
 - Gradle dependency locking is enabled for every project; one `gradle.lockfile`
   per project and `settings-gradle.lockfile` are committed.
@@ -181,7 +182,10 @@ The public launch gate remains closed on:
 9. project-owner approval of launch, support, governance, and infrastructure
    policy.
 
-A coding agent cannot close items 1, 5, 6, 8, or 9.
+A coding agent cannot supply production signing material, independent
+interoperability evidence, a public infrastructure directory, closed alpha/beta
+feedback, or owner approval. Windows 11 and Android runtime evidence also need
+prepared hardware: this machine is Windows 10 and has no Android emulator.
 
 ## Stage 19 summary
 
@@ -233,15 +237,22 @@ trusted. See [STAGE_19.md](progress/STAGE_19.md) for the full record.
 
 ## Exact next action
 
-1. Keep PR #28 open against `feat/19-release`; do not merge it without approval.
-2. Obtain project-owner approval to open `feat/19-release` -> `main` so Stage 20
-   and the launch-readiness follow-up reach `main`.
-3. Obtain production signing material and collect Android and Windows 11
-   evidence before any public release.
-4. Run a closed alpha or beta and record failures.
+No roadmap stage remains. The next milestone is the public launch, and the gate
+is still closed. Work in this order:
+
+1. Collect Android device/emulator evidence (startup, import, publish, profile
+   draft/publish, provider search and cancellation, download, Doze, low-memory,
+   battery, and poor-network) and Windows 11 runtime evidence on prepared
+   hardware.
+2. Supply the production Android keystore and Windows code-signing material,
+   then build and verify signed artifacts. Signing keys stay outside the
+   repository.
+3. Review and approve the generated SBOM and third-party notice bundle.
+4. Run a closed alpha or beta and record failures and fixes.
 5. Recruit an independent client implementer or operator, or explicitly scope a
    limited preview without an interoperability claim.
 6. Obtain owner approval for governance, disclosure, directory, and launch
    policy.
-7. Review and approve the generated third-party notice bundle.
-8. Re-run the full release gate before publishing any artifact.
+7. Re-run the full release gate from a clean tag (`build-native.ps1`,
+   `build.ps1 -WithDependencyScan`, signed packaging, and verification) and
+   publish only from a green, reviewed build.
