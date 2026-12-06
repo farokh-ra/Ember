@@ -1,9 +1,9 @@
 # UI and Core Integration: Slices 0-12 Evidence
 
-**Status:** slices 0-12 complete in code; slice 12 committed as `121a301` and
-`38b8401` on `origin/feat/29-provider-search-ui`; PR #46 open and gate rerun
-**Branch:** `feat/29-provider-search-ui`, PR targets `main`
-**Last updated:** 2026-12-06
+**Status:** slices 0-12 complete and merged to `main` via PR #46 (`605d640`);
+main CI passed all seven jobs
+**Branch:** `main`
+**Last updated:** 2026-12-07
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
 the Rust core: the screens rendered demo data and the shells never created a
