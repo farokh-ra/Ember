@@ -107,6 +107,7 @@ private fun desktopController(
         themeStore = themeStore,
         coreStatus = coreHost.status,
         identityGateway = coreHost,
+        profileGateway = coreHost,
         libraryGateway = coreHost,
         publicationGateway = coreHost,
         exploreGateway = coreHost,

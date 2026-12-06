@@ -36,6 +36,7 @@ import io.nexus.core.api.IdentityCreationResult
 import io.nexus.core.api.ImportPicker
 import io.nexus.core.api.ImportResult
 import io.nexus.core.api.NetworkEvent
+import io.nexus.core.api.ProfilePublishResult
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.UnpublishResult
@@ -61,6 +62,7 @@ import io.nexus.ui.screens.LibraryScreen
 import io.nexus.ui.screens.NetworkStatusScreen
 import io.nexus.ui.screens.ProfileScreen
 import io.nexus.ui.screens.PublishScreen
+import io.nexus.ui.screens.RemoteProfileScreen
 import io.nexus.ui.screens.SearchScreen
 import io.nexus.ui.screens.SettingsScreen
 import io.nexus.ui.screens.WelcomeScreen
@@ -89,6 +91,9 @@ public fun NexusApp(
 
     LaunchedEffect(identityStatus.availability) {
         controller.syncIdentityDestination()
+        if (identityStatus.isReady) {
+            controller.refreshLocalProfile()
+        }
     }
 
     LaunchedEffect(coreStatus.isReady) {
@@ -99,6 +104,7 @@ public fun NexusApp(
             controller.refreshDownloads()
             controller.refreshReplicas()
             controller.refreshNetwork()
+            controller.refreshLocalProfile()
         }
     }
 
@@ -353,17 +359,47 @@ private fun NexusScreenHost(
                 onCancel = { scope.launch { controller.cancelSearch() } },
                 onClear = controller::clearSearch,
                 onOpenFile = { recordId -> controller.navigateTo(AppDestination.FileDetails(recordId)) },
+                onOpenProfile = { identityId -> controller.navigateTo(AppDestination.ProfileDetails(identityId)) },
             )
         }
 
         AppDestination.Profile -> {
             ProfileScreen(
-                displayName = state.displayName,
-                scenario = scenario,
-                network = network,
-                onScenarioChange = onScenarioChange,
-                onNetworkChange = onNetworkChange,
+                coreReady = LocalCoreStatus.current.isReady,
+                suggestedDisplayName = state.displayName,
+                localProfile = controller.localProfile,
+                publications = controller.publications,
+                loading = controller.profileLoading,
+                loaded = controller.profileLoaded,
+                error = controller.profileError,
+                saving = controller.profileSaving,
+                saveError = controller.profileSaveError,
+                saveResult = controller.profileSaveResult,
+                onRetry = { scope.launch { controller.refreshLocalProfile() } },
+                onSave = { displayName, username, bio, publish ->
+                    scope.launch {
+                        val result = controller.saveProfile(displayName, username, bio, publish)
+                        if (result is ProfilePublishResult.Failed) {
+                            onShowMessage(strings.profileSaveFailedTitle)
+                        }
+                    }
+                },
                 onOpenFile = { recordId -> controller.navigateTo(AppDestination.FileDetails(recordId)) },
+                onOpenNetwork = { controller.navigateTo(AppDestination.NetworkStatus) },
+                onBack = controller::back,
+            )
+        }
+
+        is AppDestination.ProfileDetails -> {
+            LaunchedEffect(destination.identityId) {
+                controller.refreshRemoteProfile(destination.identityId)
+            }
+            RemoteProfileScreen(
+                coreReady = LocalCoreStatus.current.isReady,
+                identityId = destination.identityId,
+                lookup = controller.remoteProfile,
+                loading = controller.remoteProfileLoading,
+                onRetry = { scope.launch { controller.refreshRemoteProfile(destination.identityId) } },
                 onOpenNetwork = { controller.navigateTo(AppDestination.NetworkStatus) },
                 onBack = controller::back,
             )
