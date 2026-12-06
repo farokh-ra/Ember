@@ -176,5 +176,5 @@ public interface ProfileGateway {
     public suspend fun publish(update: ProfileUpdate): ProfilePublishResult
 
     /** Looks another identity's profile up and verifies it. */
-    public suspend fun lookup(identityId: String): ProfileLookup
+    public suspend fun lookupProfile(identityId: String): ProfileLookup
 }

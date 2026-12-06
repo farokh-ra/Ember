@@ -45,12 +45,6 @@ import io.nexus.core.api.NetworkRelay
 import io.nexus.core.api.NetworkRelayServer
 import io.nexus.core.api.NetworkState
 import io.nexus.core.api.NetworkStatus
-import io.nexus.core.api.PublicationAvailability
-import io.nexus.core.api.PublicationCategory
-import io.nexus.core.api.PublicationGateway
-import io.nexus.core.api.PublicationLookup
-import io.nexus.core.api.PublicationPage
-import io.nexus.core.api.PublicationPreview
 import io.nexus.core.api.ProfileConflict
 import io.nexus.core.api.ProfileFreshness
 import io.nexus.core.api.ProfileGateway
@@ -61,6 +55,12 @@ import io.nexus.core.api.ProfileRecord
 import io.nexus.core.api.ProfileState
 import io.nexus.core.api.ProfileSummary
 import io.nexus.core.api.ProfileUpdate
+import io.nexus.core.api.PublicationAvailability
+import io.nexus.core.api.PublicationCategory
+import io.nexus.core.api.PublicationGateway
+import io.nexus.core.api.PublicationLookup
+import io.nexus.core.api.PublicationPage
+import io.nexus.core.api.PublicationPreview
 import io.nexus.core.api.PublicationProvider
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
@@ -334,7 +334,7 @@ public class CoreHost(
      * event only reports whether the announcement succeeded; a deferred
      * announcement still leaves a valid local record.
      */
-    @Suppress("TooGenericExceptionCaught")
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
     override suspend fun publish(update: ProfileUpdate): ProfilePublishResult {
         val current = client ?: return ProfilePublishResult.Failed(CORE_UNAVAILABLE)
         val params =
@@ -348,28 +348,39 @@ public class CoreHost(
             params += "expected_revision" to CborValue.Unsigned(revision.toULong())
         }
         return try {
-            val accepted = invoke(PROFILE_PUBLISH_METHOD_ID, paramMap(params))
-            val opId = accepted.unsigned("op_id") ?: return ProfilePublishResult.Failed("malformed_response")
-            val revision = accepted.unsigned("revision") ?: 0L
-            val acceptedState = ProfileState.fromWire(accepted.text("state"))
-            val event =
-                withTimeoutOrNull(PROFILE_EVENT_TIMEOUT_MS) {
-                    current.nativeEvents.first { candidate ->
-                        candidate.opId == opId && candidate.type in PROFILE_PUBLISH_TERMINAL_EVENTS
-                    }
-                } ?: return ProfilePublishResult.Saved(
-                    opId = opId,
-                    revision = revision,
-                    state = acceptedState,
-                    discoverable = false,
-                    announcement = "timeout",
-                    error = "timeout",
-                )
-            profilePublishOutcome(event, opId, revision, acceptedState)
+            publishAwaiting(current, params)
         } catch (error: NexusException) {
             ProfilePublishResult.Failed(describe(error))
         } catch (error: IllegalStateException) {
             ProfilePublishResult.Failed(CORE_UNAVAILABLE)
+        }
+    }
+
+    private suspend fun publishAwaiting(
+        current: NativeCoreClient,
+        params: List<Pair<String, CborValue>>,
+    ): ProfilePublishResult {
+        val accepted = invoke(PROFILE_PUBLISH_METHOD_ID, paramMap(params))
+        val opId = accepted.unsigned("op_id") ?: return ProfilePublishResult.Failed("malformed_response")
+        val revision = accepted.unsigned("revision") ?: 0L
+        val acceptedState = ProfileState.fromWire(accepted.text("state"))
+        val event =
+            withTimeoutOrNull(PROFILE_EVENT_TIMEOUT_MS) {
+                current.nativeEvents.first { candidate ->
+                    candidate.opId == opId && candidate.type in PROFILE_PUBLISH_TERMINAL_EVENTS
+                }
+            }
+        return if (event == null) {
+            ProfilePublishResult.Saved(
+                opId = opId,
+                revision = revision,
+                state = acceptedState,
+                discoverable = false,
+                announcement = "timeout",
+                error = "timeout",
+            )
+        } else {
+            profilePublishOutcome(event, opId, revision, acceptedState)
         }
     }
 
@@ -380,30 +391,41 @@ public class CoreHost(
      * event. A missing record is [ProfileLookup.Missing], not an error.
      */
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
-    override suspend fun lookup(identityId: String): ProfileLookup {
+    override suspend fun lookupProfile(identityId: String): ProfileLookup {
         val current = client ?: return ProfileLookup.Failed(CORE_UNAVAILABLE)
         return try {
-            val accepted =
-                invoke(
-                    PROFILE_LOOKUP_METHOD_ID,
-                    CborValue.textMap("identity_id" to CborValue.Text(identityId)),
-                )
-            val opId = accepted.unsigned("op_id") ?: return ProfileLookup.Failed("malformed_response")
-            val event =
-                withTimeoutOrNull(PROFILE_LOOKUP_TIMEOUT_MS) {
-                    current.nativeEvents.first { candidate ->
-                        candidate.opId == opId && candidate.type in PROFILE_LOOKUP_TERMINAL_EVENTS
-                    }
-                } ?: return ProfileLookup.Failed("lookup_timeout")
+            lookupProfileAwaiting(current, identityId)
+        } catch (error: NexusException) {
+            ProfileLookup.Failed(describe(error))
+        } catch (error: IllegalStateException) {
+            ProfileLookup.Failed(CORE_UNAVAILABLE)
+        }
+    }
+
+    private suspend fun lookupProfileAwaiting(
+        current: NativeCoreClient,
+        identityId: String,
+    ): ProfileLookup {
+        val accepted =
+            invoke(
+                PROFILE_LOOKUP_METHOD_ID,
+                CborValue.textMap("identity_id" to CborValue.Text(identityId)),
+            )
+        val opId = accepted.unsigned("op_id") ?: return ProfileLookup.Failed("malformed_response")
+        val event =
+            withTimeoutOrNull(PROFILE_LOOKUP_TIMEOUT_MS) {
+                current.nativeEvents.first { candidate ->
+                    candidate.opId == opId && candidate.type in PROFILE_LOOKUP_TERMINAL_EVENTS
+                }
+            }
+        return if (event == null) {
+            ProfileLookup.Failed("lookup_timeout")
+        } else {
             when (event.type) {
                 PROFILE_LOOKUP_CANCELLED_EVENT -> ProfileLookup.Failed("lookup_cancelled")
                 PROFILE_LOOKUP_FAILED_EVENT -> ProfileLookup.Failed(event.data.errorCode() ?: "lookup_failed")
                 else -> decodeProfileLookup(event.data)
             }
-        } catch (error: NexusException) {
-            ProfileLookup.Failed(describe(error))
-        } catch (error: IllegalStateException) {
-            ProfileLookup.Failed(CORE_UNAVAILABLE)
         }
     }
 
@@ -439,30 +461,34 @@ public class CoreHost(
         val identityId = data.text("identity_id") ?: return ProfileLookup.Failed("malformed_response")
         val checkedAt = data.unsigned("checked_at_ms") ?: 0L
         val record = (data.mapGet("record") as? CborValue.Map)?.let(::decodeProfileRecord)
-        if (record == null) {
-            return if (data.boolean("found") == true) {
+        return if (record == null) {
+            if (data.boolean("found") == true) {
                 ProfileLookup.Failed("malformed_response")
             } else {
                 ProfileLookup.Missing(identityId = identityId, checkedAtEpochMillis = checkedAt)
             }
+        } else {
+            ProfileLookup.Found(
+                profile = record,
+                conflicts = decodeProfileConflicts(data.mapGet("conflicts")),
+                collisions = decodeProfileCollisions(data.mapGet("username_collisions")),
+                source = data.text("source") ?: "network",
+                freshness = ProfileFreshness.fromWire(data.text("freshness") ?: record.freshness.wire),
+                stale = data.boolean("stale") ?: record.stale,
+                conflict = data.boolean("conflict") ?: false,
+                usernameIsLabel = data.boolean("username_is_label") ?: true,
+                checkedAtEpochMillis = checkedAt,
+                error = data.errorCode(),
+            )
         }
-        return ProfileLookup.Found(
-            profile = record,
-            conflicts = decodeProfileConflicts(data.mapGet("conflicts")),
-            collisions = decodeProfileCollisions(data.mapGet("username_collisions")),
-            source = data.text("source") ?: "network",
-            freshness = ProfileFreshness.fromWire(data.text("freshness") ?: record.freshness.wire),
-            stale = data.boolean("stale") ?: record.stale,
-            conflict = data.boolean("conflict") ?: false,
-            usernameIsLabel = data.boolean("username_is_label") ?: true,
-            checkedAtEpochMillis = checkedAt,
-            error = data.errorCode(),
-        )
     }
 
     private fun decodeProfileRecord(value: CborValue): ProfileRecord? {
-        val identityId = value.text("identity_id") ?: return null
-        val displayName = value.text("display_name") ?: return null
+        val identityId = value.text("identity_id")
+        val displayName = value.text("display_name")
+        if (identityId == null || displayName == null) {
+            return null
+        }
         return ProfileRecord(
             identityId = identityId,
             revision = value.unsigned("revision") ?: 0L,

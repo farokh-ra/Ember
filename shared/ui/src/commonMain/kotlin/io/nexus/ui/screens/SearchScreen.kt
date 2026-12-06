@@ -438,11 +438,12 @@ private fun SearchResultCard(
 ) {
     val strings = LocalNexusStrings.current
     val publication = item.kind == SearchKind.PUBLICATION
-    val onClick = if (publication) {
-        { onOpenFile(item.recordId) }
-    } else {
-        { onOpenProfile(item.identityId) }
-    }
+    val onClick =
+        if (publication) {
+            { onOpenFile(item.recordId) }
+        } else {
+            { onOpenProfile(item.identityId) }
+        }
     NexusCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
