@@ -23,6 +23,12 @@ import io.nexus.core.api.NetworkEvent
 import io.nexus.core.api.NetworkGateway
 import io.nexus.core.api.NetworkPeerState
 import io.nexus.core.api.NetworkState
+import io.nexus.core.api.ProfileFreshness
+import io.nexus.core.api.ProfileGateway
+import io.nexus.core.api.ProfileLookup
+import io.nexus.core.api.ProfilePublishResult
+import io.nexus.core.api.ProfileState
+import io.nexus.core.api.ProfileUpdate
 import io.nexus.core.api.PublicationAvailability
 import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublishRequest

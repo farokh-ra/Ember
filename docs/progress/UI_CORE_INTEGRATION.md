@@ -1,8 +1,9 @@
 # UI and Core Integration: Slices 0-12 Evidence
 
-**Status:** slices 0-12 complete in code; slice 12 gate pending
+**Status:** slices 0-12 complete in code; slice 12 committed as `121a301` and
+`38b8401` on `origin/feat/29-provider-search-ui`; PR #46 open and gate rerun
 **Branch:** `feat/29-provider-search-ui`, PR targets `main`
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-06
 
 Stage 20 closed the repository roadmap. It did not connect the packaged UI to
 the Rust core: the screens rendered demo data and the shells never created a
@@ -28,7 +29,7 @@ is disabled describe those earlier builds, not the current one.
 | 9 | Packaged end-to-end flow on Windows, then Android | Complete |
 | 10 | Real networking, live network events, and honest fallback copy in both shells | Complete |
 | 11 | Two-node publish, lookup by ID, download, and library listing | Complete |
-| 12 | Search provider fan-out, final coverage, cancellation, and download from a provider result | Complete in code; gate pending |
+| 12 | Search provider fan-out, final coverage, cancellation, and download from a provider result | Complete in code (commit `121a301`, pushed to origin); gate pending |
 
 ## 2. Slice 0: core lifecycle
 
@@ -552,6 +553,8 @@ Evidence (packaged distributable, two instances on one Windows 10 host):
 | Live `searchEvents` collection in the app | `shared/ui/.../NexusApp.kt` |
 | Provider, pending, and cancellation copy | `shared/ui/.../resources/NexusStrings.kt` |
 | `EMBER_SEARCH_PROVIDER` test hook and `search`/`search_cancel` debug commands | `apps/desktopApp/.../Main.kt`, `DevHooks.kt` |
+| Real profile gateway (`localProfile`, `publish`, `lookupProfile`) and record/lookup decoding | `shared/core-api/.../Profile.kt`, `shared/core-client/.../CoreHost.kt` |
+| Signed profile editor, conflict/collision notices, and remote profile route | `shared/ui/.../screens/ProfileScreen.kt`, `screens/RemoteProfileScreen.kt`, `NexusApp.kt`, `NexusStrings.kt` |
 
 Behaviour:
 
@@ -587,6 +590,12 @@ Behaviour:
 - Explore remains local-only by the core contract (`discovery.explore` is a
   synchronous local query). This slice does not change that contract; remote
   discovery is the Search provider path.
+- The Profile screen reads and writes the core's signed local record instead of
+  demo fields. A draft stays local, and a publish reports whether the
+  announcement reached a peer, was deferred, or was cancelled. A remote identity
+  ID resolves through `lookupProfile`; verified, missing, and failed results are
+  rendered separately, and same-revision conflicts and username-label collisions
+  stay visible for review.
 - Publish, hosting, and the two-node lookup/download loop from slice 11 are
   unchanged.
 
@@ -596,19 +605,36 @@ Verification status:
   conflict updates, stale-event rejection, early-event replay, cancellation
   targeting, and the provider-only pending state.
 - The full local gate was not rerun in the environment that prepared this
-  entry: the pinned JDK, Rust toolchain, and Android SDK were absent. Run
-  `.\scripts\build-native.ps1 -Target Windows -Configuration Release` and
-  `.\scripts\build.ps1 -SkipNative -WithDependencyScan` before merge.
+  entry: the pinned JDK, Rust toolchain, and Android SDK were absent. On
+  2026-12-06 the Gradle portion was rerun with JDK 21: `spotlessCheck` and
+  `detekt` passed, the five shared JVM suites passed (185 tests), and
+  `:apps:androidApp:assembleDebug` and `:apps:desktopApp:createDistributable`
+  both built. That run also fixed the slice 12 CI failures: formatting,
+  detekt return-count/magic-number/line-length findings, and the `lookup`
+  overload that conflicted with `PublicationGateway.lookup` (renamed to
+  `lookupProfile`). `.\scripts\build-native.ps1 -Target Windows -Configuration Release`
+  and `.\scripts\build.ps1 -SkipNative -WithDependencyScan` were not rerun
+  locally; CI covers the native and supply-chain jobs.
 - A live provider run was not performed. No bootstrap peer, relay, or index
   provider was available, so the distributed path is exercised by fakes and
   decoding tests only.
 
 ## 15. Verification
 
-Slice 12 was not gated in the environment that prepared this entry. The pinned
-JDK, Rust toolchain, Android SDK, and native artifacts were absent, so the
-commands below are the slice 11 record and the slice 12 gate still needs a run
-on a prepared machine.
+Slice 12 was not gated initially in the environment that prepared the entry.
+On 2026-12-06 its Gradle portion ran on a prepared Windows machine with JDK 21
+and the cached Gradle/Android SDK state; the native and supply-chain commands
+still rely on CI. The tables below keep the slice 11 full-gate record.
+
+Slice 12 Gradle verification on 2026-12-06:
+
+| Check | Result |
+|---|---|
+| `spotlessCheck` and `detekt` | Passed after fixes |
+| Shared JVM tests (`model`, `core-api`, `core-client`, `presentation`, `ui`) | 185 passed, 0 failed |
+| `:apps:androidApp:assembleDebug` | Passed |
+| `:apps:desktopApp:createDistributable` | Passed |
+| `build-native.ps1` / `build.ps1 -WithDependencyScan` | Not rerun locally |
 
 Local gate on 2026-12-04 (slice 11):
 

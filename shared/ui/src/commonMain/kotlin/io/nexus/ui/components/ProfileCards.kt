@@ -11,33 +11,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import io.nexus.presentation.demo.DemoUsernameCollision
-import io.nexus.presentation.demo.ProfileFreshness
-import io.nexus.presentation.demo.ProfileRecordState
+import io.nexus.core.api.ProfileConflict
+import io.nexus.core.api.ProfileFreshness
+import io.nexus.core.api.ProfileRecord
+import io.nexus.core.api.ProfileState
+import io.nexus.core.api.ProfileSummary
 import io.nexus.ui.icons.NexusIcons
 import io.nexus.ui.resources.LocalNexusStrings
 import io.nexus.ui.resources.NexusStrings
 import io.nexus.ui.theme.NexusSpacing
 
-/** Profile summary with explicit demo labelling. */
+/**
+ * Signed profile summary for either the local identity or a looked-up peer.
+ *
+ * The card never implies that a username is unique or that a valid signature
+ * says anything about the person behind the key.
+ */
 @Composable
 public fun ProfileSummaryCard(
-    displayName: String,
-    usernameLabel: String,
-    bio: String,
-    keyFingerprint: String,
-    publicationCount: Int,
-    hostedReplicaCount: Int,
-    joinedLabel: String,
-    identityId: String,
-    recordRevision: Int,
-    recordState: ProfileRecordState,
-    freshness: ProfileFreshness,
-    publishedLabel: String,
-    lastCheckedLabel: String,
-    conflictCount: Int,
-    usernameCollisions: List<DemoUsernameCollision>,
-    onNetworkStatus: () -> Unit,
+    profile: ProfileRecord,
+    conflicts: List<ProfileConflict> = emptyList(),
+    collisions: List<ProfileSummary> = emptyList(),
+    onNetworkStatus: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalNexusStrings.current
@@ -46,87 +41,56 @@ public fun ProfileSummaryCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NexusSpacing.lg),
         ) {
-            NexusAvatar(name = displayName, size = 64.dp)
+            NexusAvatar(name = profile.displayName, size = 64.dp)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = displayName,
+                    text = profile.displayName,
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "@$usernameLabel",
+                    text =
+                        profile.username?.takeIf { it.isNotBlank() }?.let { "@$it" }
+                            ?: strings.profileNoUsername,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = strings.sampleRecord,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (profile.usernameIsLabel) {
+                    Text(
+                        text = strings.profileUsernameNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            NexusDemoBadge()
         }
-        Text(
-            text = bio,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        ProfileRecordBadges(recordState = recordState, freshness = freshness)
-        ProfileRecordMetadata(
-            identityId = identityId,
-            recordRevision = recordRevision,
-            publishedLabel = publishedLabel,
-            lastCheckedLabel = lastCheckedLabel,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
-        ) {
-            NexusMetric(
-                modifier = Modifier.weight(1f),
-                value = publicationCount.toString(),
-                label = strings.profilePublications,
-                icon = NexusIcons.File,
-            )
-            NexusMetric(
-                modifier = Modifier.weight(1f),
-                value = hostedReplicaCount.toString(),
-                label = strings.profileHostedReplicas,
-                icon = NexusIcons.Hosted,
+        profile.bio?.takeIf { it.isNotBlank() }?.let { bio ->
+            Text(
+                text = bio,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Text(
-            text = "${strings.profileJoined}: $joinedLabel",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        NexusKeyValue(
-            label = strings.profileKeyLabel,
-            value = keyFingerprint,
-            monospace = true,
-        )
-        ProfileTrustNotices(
-            conflictCount = conflictCount,
-            usernameCollisions = usernameCollisions,
-        )
+        ProfileRecordBadges(profile = profile)
+        ProfileRecordMetadata(profile = profile)
+        ProfileTrustNotices(conflicts = conflicts, collisions = collisions)
         Text(
             text = strings.profileSignedNote,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        NexusActionRow(
-            title = strings.profileNetworkLink,
-            icon = NexusIcons.Globe,
-            onClick = onNetworkStatus,
-        )
+        if (onNetworkStatus != null) {
+            NexusActionRow(
+                title = strings.profileNetworkLink,
+                icon = NexusIcons.Globe,
+                onClick = onNetworkStatus,
+            )
+        }
     }
 }
 
 @Composable
-private fun ProfileRecordBadges(
-    recordState: ProfileRecordState,
-    freshness: ProfileFreshness,
-) {
+private fun ProfileRecordBadges(profile: ProfileRecord) {
     val strings = LocalNexusStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -134,44 +98,47 @@ private fun ProfileRecordBadges(
     ) {
         StatusBadge(
             text = strings.profileSignedRecord,
-            tone = StatusTone.INFO,
+            tone = if (profile.recordVerified) StatusTone.AVAILABLE else StatusTone.CAUTION,
             icon = NexusIcons.Shield,
         )
         StatusBadge(
-            text = profileStateLabel(strings, recordState),
-            tone = profileStateTone(recordState),
-            icon = profileStateIcon(recordState),
+            text = profileStateLabel(strings, profile.state),
+            tone = profileStateTone(profile.state),
+            icon = profileStateIcon(profile.state),
+        )
+        StatusBadge(
+            text = profileFreshnessLabel(strings, profile.freshness),
+            tone = profileFreshnessTone(profile.freshness),
+            icon = profileFreshnessIcon(profile.freshness),
         )
     }
-    StatusBadge(
-        text = "${strings.profileFreshnessLabel}: ${profileFreshnessLabel(strings, freshness)}",
-        tone = profileFreshnessTone(freshness),
-        icon = profileFreshnessIcon(freshness),
-    )
 }
 
 private fun profileStateLabel(
     strings: NexusStrings,
-    state: ProfileRecordState,
+    state: ProfileState,
 ): String =
     when (state) {
-        ProfileRecordState.DRAFT -> strings.profileRecordDraft
-        ProfileRecordState.PENDING -> strings.profileRecordPending
-        ProfileRecordState.PUBLISHED -> strings.profileRecordPublished
+        ProfileState.DRAFT -> strings.profileRecordDraft
+        ProfileState.PENDING -> strings.profileRecordPending
+        ProfileState.PUBLISHED -> strings.profileRecordPublished
+        ProfileState.REMOTE -> strings.profileRecordRemote
     }
 
-private fun profileStateTone(state: ProfileRecordState): StatusTone =
+private fun profileStateTone(state: ProfileState): StatusTone =
     when (state) {
-        ProfileRecordState.DRAFT -> StatusTone.NEUTRAL
-        ProfileRecordState.PENDING -> StatusTone.CAUTION
-        ProfileRecordState.PUBLISHED -> StatusTone.AVAILABLE
+        ProfileState.DRAFT -> StatusTone.NEUTRAL
+        ProfileState.PENDING -> StatusTone.CAUTION
+        ProfileState.PUBLISHED -> StatusTone.AVAILABLE
+        ProfileState.REMOTE -> StatusTone.INFO
     }
 
-private fun profileStateIcon(state: ProfileRecordState): ImageVector =
+private fun profileStateIcon(state: ProfileState): ImageVector =
     when (state) {
-        ProfileRecordState.DRAFT -> NexusIcons.Info
-        ProfileRecordState.PENDING -> NexusIcons.Clock
-        ProfileRecordState.PUBLISHED -> NexusIcons.Check
+        ProfileState.DRAFT -> NexusIcons.Info
+        ProfileState.PENDING -> NexusIcons.Clock
+        ProfileState.PUBLISHED -> NexusIcons.Check
+        ProfileState.REMOTE -> NexusIcons.Globe
     }
 
 private fun profileFreshnessLabel(
@@ -199,26 +166,21 @@ private fun profileFreshnessIcon(freshness: ProfileFreshness): ImageVector =
     }
 
 @Composable
-private fun ProfileRecordMetadata(
-    identityId: String,
-    recordRevision: Int,
-    publishedLabel: String,
-    lastCheckedLabel: String,
-) {
+private fun ProfileRecordMetadata(profile: ProfileRecord) {
     val strings = LocalNexusStrings.current
     NexusKeyValue(
         label = strings.profileIdentityId,
-        value = identityId,
+        value = profile.identityId,
         monospace = true,
     )
     NexusKeyValue(
         label = strings.profileRevision,
-        value = recordRevision.toString(),
+        value = profile.revision.toString(),
     )
     Text(
         text =
-            "${strings.profilePublishedAt}: $publishedLabel · " +
-                "${strings.profileLastChecked}: $lastCheckedLabel",
+            "${strings.profilePublishedAt}: ${formatEpochDate(profile.publishedAtEpochMillis)} · " +
+                "${strings.profileLastChecked}: ${formatEpochDate(profile.lastCheckedAtEpochMillis)}",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -226,19 +188,19 @@ private fun ProfileRecordMetadata(
 
 @Composable
 private fun ProfileTrustNotices(
-    conflictCount: Int,
-    usernameCollisions: List<DemoUsernameCollision>,
+    conflicts: List<ProfileConflict>,
+    collisions: List<ProfileSummary>,
 ) {
     val strings = LocalNexusStrings.current
-    if (conflictCount > 0) {
+    if (conflicts.isNotEmpty()) {
         NexusInfoBanner(
-            title = "${strings.profileConflictsLabel}: $conflictCount",
+            title = "${strings.profileConflictsLabel}: ${conflicts.size}",
             body = strings.profileConflictNote,
             tone = StatusTone.CAUTION,
             icon = NexusIcons.Info,
         )
     }
-    if (usernameCollisions.isEmpty()) {
+    if (collisions.isEmpty()) {
         Text(
             text = strings.profileNoCollisions,
             style = MaterialTheme.typography.bodySmall,
@@ -251,12 +213,21 @@ private fun ProfileTrustNotices(
             tone = StatusTone.INFO,
             icon = NexusIcons.User,
         )
-        usernameCollisions.forEach { collision ->
+        collisions.forEach { collision ->
             NexusKeyValue(
-                label = "${collision.displayName} (@${collision.usernameLabel})",
+                label = collisionLabel(collision),
                 value = collision.identityId,
                 monospace = true,
             )
         }
     }
+}
+
+private fun collisionLabel(collision: ProfileSummary): String {
+    val username =
+        collision.username
+            ?.takeIf { it.isNotBlank() }
+            ?.let { " (@$it)" }
+            .orEmpty()
+    return "${collision.displayName}$username"
 }
