@@ -318,6 +318,7 @@ public fun navigationLabel(
         AppDestination.HostedFiles -> strings.navHosted
         AppDestination.Settings -> strings.navSettings
         AppDestination.Profile -> strings.navProfile
+        is AppDestination.ProfileDetails -> strings.profileRemoteTitle
         AppDestination.NetworkStatus -> strings.navNetwork
         AppDestination.Publish -> strings.navPublish
         AppDestination.Welcome -> strings.appName

@@ -87,6 +87,7 @@ public fun SearchScreen(
     onCancel: () -> Unit,
     onClear: () -> Unit,
     onOpenFile: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalNexusStrings.current
@@ -223,6 +224,7 @@ public fun SearchScreen(
                     loading = loading,
                     onLoadMore = onLoadMore,
                     onOpenFile = onOpenFile,
+                    onOpenProfile = onOpenProfile,
                 )
             }
         }
@@ -401,6 +403,7 @@ private fun SearchResults(
     loading: Boolean,
     onLoadMore: () -> Unit,
     onOpenFile: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
 ) {
     val strings = LocalNexusStrings.current
     val total = maxOf(totalMatches, items.size)
@@ -413,6 +416,7 @@ private fun SearchResults(
             SearchResultCard(
                 item = item,
                 onOpenFile = onOpenFile,
+                onOpenProfile = onOpenProfile,
             )
         }
         if (hasMore) {
@@ -430,18 +434,19 @@ private fun SearchResults(
 private fun SearchResultCard(
     item: SearchItem,
     onOpenFile: (String) -> Unit,
+    onOpenProfile: (String) -> Unit,
 ) {
     val strings = LocalNexusStrings.current
     val publication = item.kind == SearchKind.PUBLICATION
+    val onClick = if (publication) {
+        { onOpenFile(item.recordId) }
+    } else {
+        { onOpenProfile(item.identityId) }
+    }
     NexusCard(
         modifier = Modifier.fillMaxWidth(),
-        onClick =
-            if (publication) {
-                { onOpenFile(item.recordId) }
-            } else {
-                null
-            },
-        onClickLabel = if (publication) strings.openRecord(item.title) else null,
+        onClick = onClick,
+        onClickLabel = if (publication) strings.openRecord(item.title) else strings.openProfile,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -474,14 +479,12 @@ private fun SearchResultCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (publication) {
-                Icon(
-                    imageVector = NexusIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Icon(
+                imageVector = NexusIcons.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (item.summary.isNotBlank()) {
             Text(
