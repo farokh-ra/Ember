@@ -160,6 +160,7 @@ Supply chain and community files:
 | CycloneDX SBOM | 1,130 components (399 Cargo, 731 Maven) |
 | `package-release.ps1 -AllowUnsigned -AllowDirty` | Passed; SBOM and notice bundle emitted and verified |
 | CI on PR #28 | All seven jobs passed on `4c04d33`, including the Linux Android job and the Windows desktop job |
+| Android release build | `assembleRelease` and `bundleRelease` passed locally on 2026-12-07 after a lint-toolchain lock refresh; the Android CI job now builds both unsigned artifacts |
 | Repository hygiene | Passed; 377 files scanned |
 
 The full build finished in 8 minutes 10 seconds with `BUILD SUCCESSFUL`. The
@@ -172,8 +173,7 @@ The public launch gate remains closed on:
 1. production Android keystore and Windows code-signing certificate;
 2. Android runtime, device, low-memory, battery, Doze, and poor-network evidence;
 3. Windows 11 runtime evidence;
-4. a reviewed SBOM and notice bundle, and verification metadata exercised on the
-   Linux Android release variants as well as the CI task set;
+4. a reviewed SBOM and third-party notice bundle;
 5. independent client or operator interoperability evidence;
 6. a public infrastructure directory with independent operators;
 7. UI wiring is complete for the flows the integration claims, but release-level
