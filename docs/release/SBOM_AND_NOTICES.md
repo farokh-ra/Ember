@@ -3,7 +3,7 @@
 **Status:** Implemented for local and CI packaging; not yet exercised with a
 production-signed public release
 **Applies to:** Ember `0.1.x` release candidates
-**Last updated:** 2026-11-26
+**Last updated:** 2026-12-07
 
 This document describes the supply-chain evidence Ember produces for a release:
 
@@ -133,8 +133,9 @@ The dry run is local and unsigned. It is not a published release.
 ## 7. What is still not proven
 
 - Gradle verification metadata has been exercised by CI on Windows and Linux for
-  the CI task set. The Linux Android release variants and the release workflow
-  have not been run with the committed metadata.
+  the CI task set. The Android CI job now also builds the unsigned release APK
+  and AAB on Linux, which resolves and verifies the lint and release toolchains.
+  A signed release build still has to run with the same metadata.
 - The SBOM is not attested with an in-toto or SLSA provenance statement.
 - The notice bundle is generated best-effort. Some build-only archives contain
   no licence file; the generator reports the count, and a public release still
