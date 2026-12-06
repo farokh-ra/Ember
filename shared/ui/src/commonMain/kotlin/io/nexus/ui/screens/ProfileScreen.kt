@@ -116,7 +116,7 @@ public fun ProfileScreen(
             if (profile != null) {
                 ProfileSummaryCard(
                     profile = profile,
-                    conflicts = localProfile?.conflicts.orEmpty(),
+                    conflicts = localProfile.conflicts,
                     onNetworkStatus = onOpenNetwork,
                 )
             } else {
@@ -140,16 +140,17 @@ public fun ProfileScreen(
                     onDisplayNameChange = { displayName = it },
                     onUsernameChange = { username = it },
                     onBioChange = { bio = it },
-                    onCancel = if (profile != null) {
-                        {
-                            editing = false
-                            displayName = profile.displayName
-                            username = profile.username.orEmpty()
-                            bio = profile.bio.orEmpty()
-                        }
-                    } else {
-                        null
-                    },
+                    onCancel =
+                        if (profile != null) {
+                            {
+                                editing = false
+                                displayName = profile.displayName
+                                username = profile.username.orEmpty()
+                                bio = profile.bio.orEmpty()
+                            }
+                        } else {
+                            null
+                        },
                     onSaveDraft = { onSave(displayName, username, bio, false) },
                     onPublish = { onSave(displayName, username, bio, true) },
                 )
@@ -258,7 +259,8 @@ private fun SaveBanner(
             )
         }
 
-        null -> Unit
+        null -> {
+        }
     }
 }
 

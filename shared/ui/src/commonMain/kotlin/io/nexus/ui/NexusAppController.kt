@@ -32,15 +32,15 @@ import io.nexus.core.api.NetworkEvent
 import io.nexus.core.api.NetworkGateway
 import io.nexus.core.api.NetworkPeer
 import io.nexus.core.api.NetworkStatus
-import io.nexus.core.api.PublicationCategory
-import io.nexus.core.api.PublicationGateway
-import io.nexus.core.api.PublicationLookup
-import io.nexus.core.api.PublicationProvider
 import io.nexus.core.api.ProfileGateway
 import io.nexus.core.api.ProfileLocal
 import io.nexus.core.api.ProfileLookup
 import io.nexus.core.api.ProfilePublishResult
 import io.nexus.core.api.ProfileUpdate
+import io.nexus.core.api.PublicationCategory
+import io.nexus.core.api.PublicationGateway
+import io.nexus.core.api.PublicationLookup
+import io.nexus.core.api.PublicationProvider
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.ReplicaEvent
@@ -555,27 +555,22 @@ public class NexusAppController(
         if (gateway == null) {
             profileError = "core_unavailable"
             profileLoaded = true
-            return
-        }
-        if (!identityStatus.value.isReady) {
+        } else if (!identityStatus.value.isReady) {
             localProfile = null
             profileError = null
             profileLoaded = true
-            return
-        }
-        if (profileLoading) {
-            return
-        }
-        profileLoading = true
-        profileError = null
-        try {
-            localProfile = gateway.localProfile()
-            profileLoaded = true
-        } catch (_: Exception) {
-            profileError = "profile_unavailable"
-            profileLoaded = true
-        } finally {
-            profileLoading = false
+        } else if (!profileLoading) {
+            profileLoading = true
+            profileError = null
+            try {
+                localProfile = gateway.localProfile()
+                profileLoaded = true
+            } catch (_: Exception) {
+                profileError = "profile_unavailable"
+                profileLoaded = true
+            } finally {
+                profileLoading = false
+            }
         }
     }
 
@@ -592,9 +587,13 @@ public class NexusAppController(
         bio: String?,
         publish: Boolean,
     ): ProfilePublishResult {
-        val gateway = profileGateway ?: return failProfileSave("core_unavailable")
-        if (profileSaving) {
-            return ProfilePublishResult.Failed("profile_in_progress")
+        val gateway = profileGateway
+        if (gateway == null || profileSaving) {
+            return if (gateway == null) {
+                failProfileSave("core_unavailable")
+            } else {
+                ProfilePublishResult.Failed("profile_in_progress")
+            }
         }
         profileSaving = true
         profileSaveError = null
@@ -645,7 +644,7 @@ public class NexusAppController(
         remoteProfileLoading = true
         remoteProfile = null
         try {
-            remoteProfile = gateway.lookup(identityId)
+            remoteProfile = gateway.lookupProfile(identityId)
         } catch (_: Exception) {
             remoteProfile = ProfileLookup.Failed("lookup_unavailable")
         } finally {

@@ -224,6 +224,10 @@ private fun ProfileTrustNotices(
 }
 
 private fun collisionLabel(collision: ProfileSummary): String {
-    val username = collision.username?.takeIf { it.isNotBlank() }?.let { " (@$it)" }.orEmpty()
+    val username =
+        collision.username
+            ?.takeIf { it.isNotBlank() }
+            ?.let { " (@$it)" }
+            .orEmpty()
     return "${collision.displayName}$username"
 }

@@ -1170,7 +1170,8 @@ public object EnglishNexusStrings : NexusStrings {
         "Usernames are labels, not unique accounts. These distinct identities also use this label."
     override val profileNoCollisions: String = "No other known identity uses this label."
     override val profileSignedNote: String =
-        "The Rust core signs and verifies profile records. A valid signature proves key control, not real-world identity."
+        "The Rust core signs and verifies profile records. A valid signature proves key control, " +
+            "not real-world identity."
     override val profileNoUsername: String = "No username label"
     override val profileRecordRemote: String = "Remote record"
     override val profileEditNote: String =
@@ -1189,7 +1190,8 @@ public object EnglishNexusStrings : NexusStrings {
         "The core announced the signed record. Peers that can reach this node may now find it."
     override val profilePublishDeferredTitle: String = "Saved, announcement deferred"
     override val profilePublishDeferredBody: String =
-        "The signed record is stored locally, but no connected peer accepted the announcement. It is not discoverable yet."
+        "The signed record is stored locally, but no connected peer accepted the announcement. " +
+            "It is not discoverable yet."
     override val profilePublishCancelledTitle: String = "Saved, announcement cancelled"
     override val profilePublishCancelledBody: String =
         "The signed record is stored locally. The announcement was cancelled before it completed."
