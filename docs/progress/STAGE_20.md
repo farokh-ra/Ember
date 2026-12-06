@@ -145,8 +145,9 @@ The public launch gate remains closed. The following are not satisfied:
 2. Android runtime, device, low-memory, battery, Doze, and poor-network
    evidence.
 3. Windows 11 runtime evidence.
-4. A reviewed SBOM and notice bundle, and verification metadata exercised on
-   the Linux Android release variants as well as the CI task set.
+4. A reviewed SBOM and third-party notice bundle. CI now resolves the unsigned
+   Linux Android release variants, so the committed verification metadata covers
+   the lint and release toolchains.
 5. An independent client or operator interoperability result.
 6. A public infrastructure directory with independent operators.
 7. UI wiring from the Kotlin screens to the Rust core for the flows a release
@@ -212,8 +213,7 @@ readiness, not a new stage:
 
 1. Obtain production signing material and collect Android and Windows 11
    evidence.
-2. Review the generated notice bundle, exercise verification metadata on the
-   Linux Android release variants, and add provenance attestation.
+2. Review the generated SBOM and notice bundle, and add provenance attestation.
 3. Run a closed alpha or beta and record failures.
 4. Recruit an independent client implementer or operator for interoperability
    testing, or explicitly scope a limited preview without that claim.
