@@ -3,8 +3,8 @@
 **Status:** Repository deliverables complete; public launch blocked
 **Branch:** `feat/20-launch`, merged into Stage 19 `feat/19-release`
 **Pull requests:** #27 (`feat/20-launch` -> `feat/19-release`) merged as
-`4f38a8a`; #28 (`chore/20-launch-readiness` -> `feat/19-release`) adds the
-launch-readiness follow-up
+`4f38a8a`; #28 (`chore/20-launch-readiness` -> `feat/19-release`) merged as
+`4f913c1`; both reached `main` through PR #26
 **Last updated:** 2026-11-27
 
 Stage 20 is the final roadmap stage. It covers public protocol documentation,
@@ -187,7 +187,7 @@ instead of presenting documentation as launch evidence.
 
 ## 9. Launch-readiness follow-up
 
-A follow-up change on top of Stage 20, open as PR #28, closes the
+A follow-up change on top of Stage 20, merged as PR #28 (`4f913c1`), closes the
 repository-side supply-chain gap without publishing anything:
 
 | Item | Result |
