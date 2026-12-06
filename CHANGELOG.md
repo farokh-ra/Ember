@@ -593,6 +593,10 @@ All notable changes to Ember are recorded here. The format follows
   `jarsigner` warnings without hiding a failed signature.
 - Native argument splatting under Windows PowerShell 5.1 no longer produces a
   bare `-` for release cargo builds.
+- The committed Gradle locks and SHA-256 verification metadata now match the
+  Android Gradle plugin 9.5.3 lint toolchain, so `assembleRelease` and
+  `bundleRelease` no longer fail on a locked `lint-gradle:32.5.2`. CI builds the
+  unsigned Android release APK and AAB to keep the release variant covered.
 
 ### Security
 
