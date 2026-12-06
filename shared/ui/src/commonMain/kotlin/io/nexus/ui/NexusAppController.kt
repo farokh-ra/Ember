@@ -36,6 +36,11 @@ import io.nexus.core.api.PublicationCategory
 import io.nexus.core.api.PublicationGateway
 import io.nexus.core.api.PublicationLookup
 import io.nexus.core.api.PublicationProvider
+import io.nexus.core.api.ProfileGateway
+import io.nexus.core.api.ProfileLocal
+import io.nexus.core.api.ProfileLookup
+import io.nexus.core.api.ProfilePublishResult
+import io.nexus.core.api.ProfileUpdate
 import io.nexus.core.api.PublishRequest
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.ReplicaEvent
@@ -80,6 +85,7 @@ public class NexusAppController(
     initialState: NexusAppState? = null,
     public val coreStatus: StateFlow<CoreStatus> = MutableStateFlow(CoreStatus.unavailable()),
     private val identityGateway: IdentityGateway? = null,
+    private val profileGateway: ProfileGateway? = null,
     private val libraryGateway: LibraryGateway? = null,
     private val publicationGateway: PublicationGateway? = null,
     private val exploreGateway: ExploreGateway? = null,
@@ -105,6 +111,46 @@ public class NexusAppController(
 
     /** True when the last creation attempt failed; cleared on the next try. */
     public var identityCreationFailed: Boolean by mutableStateOf(false)
+        private set
+
+    /** Local identity's stored profile, or null before the first read. */
+    public var localProfile: ProfileLocal? by mutableStateOf(null)
+        private set
+
+    /** True while the local profile is being read. */
+    public var profileLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** True once a local profile read finished, successfully or not. */
+    public var profileLoaded: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last profile read failed, or null. */
+    public var profileError: String? by mutableStateOf(null)
+        private set
+
+    /** True while a profile save or publish command runs. */
+    public var profileSaving: Boolean by mutableStateOf(false)
+        private set
+
+    /** Short, non-sensitive reason the last profile save failed, or null. */
+    public var profileSaveError: String? by mutableStateOf(null)
+        private set
+
+    /** Outcome of the last save, retained to explain announcement state. */
+    public var profileSaveResult: ProfilePublishResult? by mutableStateOf(null)
+        private set
+
+    /** Remote profile lookup currently open, or null. */
+    public var remoteProfile: ProfileLookup? by mutableStateOf(null)
+        private set
+
+    /** True while a remote profile lookup runs. */
+    public var remoteProfileLoading: Boolean by mutableStateOf(false)
+        private set
+
+    /** Identity ID the current remote lookup belongs to, or null. */
+    public var remoteProfileIdentityId: String? by mutableStateOf(null)
         private set
 
     /** Imported files that no publication has adopted yet. */
@@ -495,6 +541,116 @@ public class NexusAppController(
     /** Re-reads identity state after the shell resumes the core. */
     public suspend fun refreshIdentity() {
         identityGateway?.refresh()
+    }
+
+    /**
+     * Reads the local identity's stored signed profile.
+     *
+     * Without a ready identity there is nothing to read, so the controller
+     * clears the record and reports a completed, empty attempt.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun refreshLocalProfile() {
+        val gateway = profileGateway
+        if (gateway == null) {
+            profileError = "core_unavailable"
+            profileLoaded = true
+            return
+        }
+        if (!identityStatus.value.isReady) {
+            localProfile = null
+            profileError = null
+            profileLoaded = true
+            return
+        }
+        if (profileLoading) {
+            return
+        }
+        profileLoading = true
+        profileError = null
+        try {
+            localProfile = gateway.localProfile()
+            profileLoaded = true
+        } catch (_: Exception) {
+            profileError = "profile_unavailable"
+            profileLoaded = true
+        } finally {
+            profileLoading = false
+        }
+    }
+
+    /**
+     * Saves the editable fields, optionally publishing the signed record.
+     *
+     * A draft keeps the record local. A publish still stores the signed bytes
+     * first; if the network defers or refuses the announcement the result
+     * reports that honestly instead of pretending the profile is discoverable.
+     */
+    public suspend fun saveProfile(
+        displayName: String,
+        username: String?,
+        bio: String?,
+        publish: Boolean,
+    ): ProfilePublishResult {
+        val gateway = profileGateway ?: return failProfileSave("core_unavailable")
+        if (profileSaving) {
+            return ProfilePublishResult.Failed("profile_in_progress")
+        }
+        profileSaving = true
+        profileSaveError = null
+        profileSaveResult = null
+        return try {
+            val result =
+                gateway.publish(
+                    ProfileUpdate(
+                        displayName = displayName.trim(),
+                        username = username?.trim()?.takeIf { it.isNotEmpty() },
+                        bio = bio?.trim()?.takeIf { it.isNotEmpty() },
+                        publish = publish,
+                        expectedRevision = localProfile?.profile?.revision,
+                    ),
+                )
+            profileSaveResult = result
+            when (result) {
+                is ProfilePublishResult.Saved -> refreshLocalProfile()
+                is ProfilePublishResult.Failed -> profileSaveError = result.detail
+            }
+            result
+        } catch (_: Exception) {
+            failProfileSave("profile_unavailable")
+        } finally {
+            profileSaving = false
+        }
+    }
+
+    private fun failProfileSave(detail: String): ProfilePublishResult {
+        profileSaveError = detail
+        return ProfilePublishResult.Failed(detail)
+    }
+
+    /**
+     * Looks one remote identity's profile up and verifies it.
+     *
+     * The lookup is cache-first in the core and reports a missing record
+     * separately from a failed or cancelled network attempt.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    public suspend fun refreshRemoteProfile(identityId: String) {
+        remoteProfileIdentityId = identityId
+        val gateway = profileGateway
+        if (gateway == null) {
+            remoteProfile = ProfileLookup.Failed("core_unavailable")
+            return
+        }
+        remoteProfileLoading = true
+        remoteProfile = null
+        try {
+            remoteProfile = gateway.lookup(identityId)
+        } catch (_: Exception) {
+            remoteProfile = ProfileLookup.Failed("lookup_unavailable")
+        } finally {
+            remoteProfileLoading = false
+        }
     }
 
     /**

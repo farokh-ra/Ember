@@ -271,6 +271,40 @@ public interface NexusStrings {
     public val profileCollisionNote: String
     public val profileNoCollisions: String
     public val profileSignedNote: String
+    public val profileNoUsername: String
+    public val profileRecordRemote: String
+    public val profileEditNote: String
+    public val profileCreate: String
+    public val profileFieldDisplayName: String
+    public val profileFieldUsername: String
+    public val profileFieldBio: String
+    public val profileSaveDraft: String
+    public val profilePublish: String
+    public val profileSavedDraftTitle: String
+    public val profileSavedDraftBody: String
+    public val profilePublishedTitle: String
+    public val profilePublishedBody: String
+    public val profilePublishDeferredTitle: String
+    public val profilePublishDeferredBody: String
+    public val profilePublishCancelledTitle: String
+    public val profilePublishCancelledBody: String
+    public val profileSaveFailedTitle: String
+    public val profileSaveFailedBody: String
+    public val profileNoProfileTitle: String
+    public val profileNoProfileBody: String
+    public val profileLoadFailedTitle: String
+    public val profileLoadFailedBody: String
+    public val profileUnavailableTitle: String
+    public val profileUnavailableBody: String
+    public val profileRemoteTitle: String
+    public val profileRemoteSubtitle: String
+    public val profileLookupLoading: String
+    public val profileLookupSource: String
+    public val profileLookupStaleNote: String
+    public val profileNotFoundTitle: String
+    public val profileNotFoundBody: String
+    public val profileLookupFailedTitle: String
+    public val profileLookupFailedBody: String
 
     // File details.
     public val fileDetailsTitle: String
@@ -831,9 +865,8 @@ public object EnglishNexusStrings : NexusStrings {
     override val demoBadge: String = "DEMO DATA"
     override val demoBannerShort: String = "Prototype build — some screens use sample data"
     override val demoBannerBody: String =
-        "Identity, core lifecycle, library, publish, local Explore, search, downloads, hosting, and " +
-            "network state are real. Profile still shows sample data. Transfers and announcements need " +
-            "a connected peer."
+        "Identity, core lifecycle, library, publish, local Explore, search, profiles, downloads, hosting, and " +
+            "network state are real. Transfers and announcements need a connected peer."
     override val demoContent: String = "Demo content"
     override val sampleRecord: String = "Sample record"
     override val sampleDownload: String = "Sample transfer"
@@ -920,7 +953,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val welcomeSampleNoticeTitle: String = "Sample screens stay labelled"
     override val welcomeSampleNoticeBody: String =
         "Your identity is real and stored on this device, and the network status screen reads the " +
-            "core's real network state. The profile screen still uses sample data."
+            "core's real network state. Profile editing and publishing are backed by the core too."
     override val welcomeValueLocalTitle: String = "Local-first"
     override val welcomeValueLocalBody: String =
         "Browse local records and saved downloads without waiting for a network."
@@ -1101,7 +1134,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val searchProviderTruncated: String = "Partial"
 
     override val profileTitle: String = "Profile"
-    override val profileSubtitle: String = "A public profile is a signed record. This one is sample data."
+    override val profileSubtitle: String = "A public profile is a signed record that only your identity can update."
     override val profileDemoBadge: String = "Demo profile"
     override val profilePublications: String = "Publications"
     override val profileHostedReplicas: String = "Hosted replicas"
@@ -1116,7 +1149,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val profileBackupUnavailable: String =
         "Not available in this preview. There is no central recovery."
     override val profileNetworkLink: String = "View network status"
-    override val profileNoPublications: String = "No demo publications for this profile."
+    override val profileNoPublications: String = "No local publications yet."
     override val profileSignedRecord: String = "Signed record"
     override val profileRecordDraft: String = "Draft, not announced"
     override val profileRecordPending: String = "Pending announcement"
@@ -1137,7 +1170,54 @@ public object EnglishNexusStrings : NexusStrings {
         "Usernames are labels, not unique accounts. These distinct identities also use this label."
     override val profileNoCollisions: String = "No other known identity uses this label."
     override val profileSignedNote: String =
-        "The Rust core signs and publishes real profile records. This card is sample data."
+        "The Rust core signs and verifies profile records. A valid signature proves key control, not real-world identity."
+    override val profileNoUsername: String = "No username label"
+    override val profileRecordRemote: String = "Remote record"
+    override val profileEditNote: String =
+        "A username is a label, not a reserved account. Drafts stay on this device until you publish."
+    override val profileCreate: String = "Create your profile"
+    override val profileFieldDisplayName: String = "Display name"
+    override val profileFieldUsername: String = "Username label (optional)"
+    override val profileFieldBio: String = "Bio (optional)"
+    override val profileSaveDraft: String = "Save draft"
+    override val profilePublish: String = "Publish profile"
+    override val profileSavedDraftTitle: String = "Draft saved"
+    override val profileSavedDraftBody: String =
+        "The signed record is stored on this device. No peer can discover it until you publish."
+    override val profilePublishedTitle: String = "Profile published"
+    override val profilePublishedBody: String =
+        "The core announced the signed record. Peers that can reach this node may now find it."
+    override val profilePublishDeferredTitle: String = "Saved, announcement deferred"
+    override val profilePublishDeferredBody: String =
+        "The signed record is stored locally, but no connected peer accepted the announcement. It is not discoverable yet."
+    override val profilePublishCancelledTitle: String = "Saved, announcement cancelled"
+    override val profilePublishCancelledBody: String =
+        "The signed record is stored locally. The announcement was cancelled before it completed."
+    override val profileSaveFailedTitle: String = "Could not save the profile"
+    override val profileSaveFailedBody: String =
+        "The core rejected the update. Check the display name and try again."
+    override val profileNoProfileTitle: String = "No signed profile yet"
+    override val profileNoProfileBody: String =
+        "Add a display name to create a local draft, then publish it when you want peers to find it."
+    override val profileLoadFailedTitle: String = "Could not read the local profile"
+    override val profileLoadFailedBody: String =
+        "The core did not return a stored profile. Retry after the core is running and the identity is unlocked."
+    override val profileUnavailableTitle: String = "Profile unavailable"
+    override val profileUnavailableBody: String =
+        "The core is not running, so no signed profile can be read or published."
+    override val profileRemoteTitle: String = "Profile details"
+    override val profileRemoteSubtitle: String =
+        "A verified record looked up by identity ID. The core reports its source and freshness."
+    override val profileLookupLoading: String = "Looking up the verified profile…"
+    override val profileLookupSource: String = "Answer source"
+    override val profileLookupStaleNote: String =
+        "The cached record could not be confirmed on the network. Treat it as stale."
+    override val profileNotFoundTitle: String = "No verified profile found"
+    override val profileNotFoundBody: String =
+        "No peer returned a signed record for this identity. The identity ID may be new, offline, or unpublished."
+    override val profileLookupFailedTitle: String = "Profile lookup failed"
+    override val profileLookupFailedBody: String =
+        "The core could not complete the lookup. The identity may be unreachable or the network may be disabled."
 
     override val fileDetailsTitle: String = "File details"
     override val fileSectionAvailability: String = "Availability"

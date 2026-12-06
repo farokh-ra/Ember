@@ -31,9 +31,25 @@ public sealed interface AppDestination {
         override val route: String = "search"
     }
 
-    /** The current user's demo profile and publications. */
+    /** The current user's signed profile and own publications. */
     public data object Profile : AppDestination {
         override val route: String = "profile"
+    }
+
+    /** Details for one other identity's verified profile record. */
+    public data class ProfileDetails(
+        public val identityId: String,
+    ) : AppDestination {
+        init {
+            require(identityId.isNotBlank()) { "identityId must not be blank" }
+            require(!identityId.contains('/')) { "identityId must not contain '/'" }
+        }
+
+        override val route: String = "$PROFILE_PREFIX$identityId"
+
+        private companion object {
+            const val PROFILE_PREFIX: String = "profile/"
+        }
     }
 
     /** Details for one publication record. */
@@ -84,6 +100,7 @@ public sealed interface AppDestination {
 
     public companion object {
         private const val FILE_ROUTE_PREFIX: String = "file/"
+        private const val PROFILE_ROUTE_PREFIX: String = "profile/"
 
         /** Destinations shown in the primary navigation shell. */
         public val primarySections: List<AppDestination> =
@@ -114,13 +131,24 @@ public sealed interface AppDestination {
 
         /** Resolves a persisted route token, or null when it is unknown. */
         public fun fromRoute(route: String): AppDestination? =
-            if (route.startsWith(FILE_ROUTE_PREFIX)) {
-                route
-                    .removePrefix(FILE_ROUTE_PREFIX)
-                    .takeIf { it.isNotBlank() && !it.contains('/') }
-                    ?.let(::FileDetails)
-            } else {
-                staticRoutes[route]
+            when {
+                route.startsWith(FILE_ROUTE_PREFIX) -> {
+                    route
+                        .removePrefix(FILE_ROUTE_PREFIX)
+                        .takeIf { it.isNotBlank() && !it.contains('/') }
+                        ?.let(::FileDetails)
+                }
+
+                route.startsWith(PROFILE_ROUTE_PREFIX) -> {
+                    route
+                        .removePrefix(PROFILE_ROUTE_PREFIX)
+                        .takeIf { it.isNotBlank() && !it.contains('/') }
+                        ?.let(::ProfileDetails)
+                }
+
+                else -> {
+                    staticRoutes[route]
+                }
             }
     }
 }
