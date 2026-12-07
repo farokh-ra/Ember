@@ -73,8 +73,9 @@ behavior, difficult NAT combinations, or mobile reliability.
   its task set. A runner that resolves a different artifact still fails closed
   until the metadata is regenerated there.
 - A CycloneDX SBOM and a generated third-party notice bundle are produced by the
-  release script, but no public release has exercised them and the notice bundle
-  still contains components whose archives ship no licence file.
+  release script, but no public release has exercised them. Maven licences come
+  from `gradle/maven-licenses.json`, so only three parent-only POMs remain without
+  a licence; the bundle still needs a reviewed pass before release.
 - The bundled JDK licence and source-availability files are collected from
   `JAVA_HOME/legal`; this has not been reviewed by counsel.
 - Reproducibility is claimed for inputs and checksums, not bit-identical output.
@@ -128,7 +129,9 @@ Ember does not claim:
 
 ## 7. Launch blockers
 
-The public launch gate remains closed until:
+Item-by-item status, owners, and required evidence are tracked in
+[LAUNCH_READINESS.md](LAUNCH_READINESS.md). The public launch gate remains closed
+until:
 
 1. production release signing is configured and verified;
 2. Android runtime, device, and difficult-network evidence is collected;

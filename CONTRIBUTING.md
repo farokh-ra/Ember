@@ -203,8 +203,9 @@ reproduction, and any known mitigation.
 - Run `cargo deny check` and `cargo audit` when Rust dependencies change.
 - Gradle dependency locking and SHA-256 verification metadata are enabled and
   committed. After an intentional dependency change, run
-  `.\scripts\update-dependency-locks.ps1`, review the generated lockfiles and
-  `gradle/verification-metadata.xml`, and commit them with the source change.
+  `.\scripts\update-dependency-locks.ps1`, review the generated lockfiles,
+  `gradle/verification-metadata.xml`, and `gradle/maven-licenses.json`, and commit
+  them with the source change.
 - The CycloneDX SBOM and third-party notice bundle are generated from the locks by
   `scripts/generate_sbom.py`. See
   [docs/release/SBOM_AND_NOTICES.md](docs/release/SBOM_AND_NOTICES.md).

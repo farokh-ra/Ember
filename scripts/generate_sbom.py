@@ -38,6 +38,7 @@ from urllib.parse import quote
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERIFICATION_METADATA = REPO_ROOT / "gradle" / "verification-metadata.xml"
+MAVEN_LICENSES = REPO_ROOT / "gradle" / "maven-licenses.json"
 
 # Direct Maven groups whose upstream projects publish Apache-2.0 artifacts.
 APACHE_GROUPS = (
@@ -140,9 +141,12 @@ def license_entry(expression: str) -> list[dict]:
     return [{"license": {"name": expression}}]
 
 
-def maven_license(group: str, name: str) -> str | None:
+def maven_license(group: str, name: str, licenses: dict[str, str]) -> str | None:
     if group == "net.java.dev.jna":
         return "Apache-2.0"
+    mapped = licenses.get(f"{group}:{name}")
+    if mapped:
+        return mapped
     if name.startswith("junit") or group.startswith("org.junit"):
         return "EPL-2.0"
     if group.startswith(APACHE_GROUPS):
@@ -152,15 +156,31 @@ def maven_license(group: str, name: str) -> str | None:
     return None
 
 
-def maven_components() -> tuple[list[dict], int]:
+def load_maven_licenses() -> dict[str, str]:
+    """Load the committed licence map generated from cached Maven POMs."""
+
+    if not MAVEN_LICENSES.is_file():
+        sys.stderr.write(
+            f"warning: {MAVEN_LICENSES.relative_to(REPO_ROOT)} is missing; "
+            "falling back to the built-in Maven licence allowlist\n"
+        )
+        return {}
+    document = json.loads(MAVEN_LICENSES.read_text(encoding="utf-8"))
+    components = document.get("components") or {}
+    return {str(key): str(value) for key, value in components.items()}
+
+
+def maven_components() -> tuple[list[dict], int, int]:
     if not VERIFICATION_METADATA.is_file():
         raise SystemExit(
             f"{VERIFICATION_METADATA.relative_to(REPO_ROOT)} is missing; run "
             "scripts/generate-verification-metadata.ps1 first"
         )
     root = ET.parse(VERIFICATION_METADATA).getroot()
+    licenses = load_maven_licenses()
     components = []
     skipped = 0
+    without_license = 0
     seen = set()
     for node in root.iter():
         # The file declares the Gradle dependency-verification namespace.
@@ -196,15 +216,17 @@ def maven_components() -> tuple[list[dict], int]:
             ],
             "properties": [{"name": "ember:source", "value": "maven"}],
         }
-        expression = maven_license(group, name)
+        expression = maven_license(group, name, licenses)
         if expression:
             component["licenses"] = license_entry(expression)
+        else:
+            without_license += 1
         if group == "net.java.dev.jna":
             component["properties"].append(
                 {"name": "ember:license-selection", "value": "Apache-2.0"}
             )
         components.append(component)
-    return components, skipped
+    return components, skipped, without_license
 
 
 def validate_sbom(sbom: dict) -> None:
@@ -232,7 +254,7 @@ def build_sbom(version: str) -> tuple[dict, dict]:
         package for package in metadata["packages"] if package["id"] not in workspace_members
     ]
     rust_components = [cargo_component(package) for package in rust_packages]
-    maven, skipped_maven = maven_components()
+    maven, skipped_maven, maven_without_license = maven_components()
     components = sorted(
         rust_components + maven,
         key=lambda component: component["bom-ref"],
@@ -259,6 +281,14 @@ def build_sbom(version: str) -> tuple[dict, dict]:
                 {"name": "ember:maven-components", "value": str(len(maven))},
                 {"name": "ember:maven-components-without-version", "value": str(skipped_maven)},
                 {
+                    "name": "ember:maven-components-without-license",
+                    "value": str(maven_without_license),
+                },
+                {
+                    "name": "ember:maven-license-source",
+                    "value": "gradle/maven-licenses.json",
+                },
+                {
                     "name": "ember:sbom-scope",
                     "value": "Build graph from committed lock data, including test and build dependencies.",
                 },
@@ -270,6 +300,7 @@ def build_sbom(version: str) -> tuple[dict, dict]:
         "rust": len(rust_components),
         "maven": len(maven),
         "maven_without_version": skipped_maven,
+        "maven_without_license": maven_without_license,
         "total": len(components),
         "workspace_crates": len(workspace_members),
     }
@@ -463,6 +494,8 @@ def write_notices(
         "",
         f"- Rust third-party components: {summary['rust']}",
         f"- Maven components: {summary['maven']}",
+        f"- Maven components without a declared licence: "
+        f"{summary.get('maven_without_license', 0)}",
         f"- Workspace crates represented by the application component: {summary['workspace_crates']}",
         f"- Unique licence and notice texts: {len(store.by_hash)}",
         f"- Rust components with no licence file found: {len(missing_rust)}",
@@ -562,7 +595,8 @@ def main() -> int:
         args.sbom.write_text(rendered, encoding="utf-8")
         print(
             f"SBOM: {args.sbom} ({summary['total']} components; "
-            f"{summary['rust']} Rust, {summary['maven']} Maven)"
+            f"{summary['rust']} Rust, {summary['maven']} Maven, "
+            f"{summary['maven_without_license']} Maven without licence)"
         )
     if args.notices_dir:
         result = write_notices(args.version, sbom, summary, args.notices_dir, args.strict_notices)
