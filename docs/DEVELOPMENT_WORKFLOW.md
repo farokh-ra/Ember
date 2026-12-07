@@ -201,8 +201,8 @@ Dependabot pull requests are treated like any other change:
 
 1. Review the changelog and license of every updated package.
 2. Confirm the pin still matches `docs/architecture/DEPENDENCY_LICENSE_INVENTORY.md`.
-3. Run `.\scripts\update-dependency-locks.ps1` and review the lockfile and
-   verification-metadata diff.
+3. Run `.\scripts\update-dependency-locks.ps1` and review the lockfile,
+   verification-metadata, and Maven licence-map diff.
 4. Run the full build, including `-WithDependencyScan`.
 5. Confirm no transitive license or advisory regression, and confirm the SBOM
    still generates.

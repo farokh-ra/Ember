@@ -137,9 +137,17 @@ Launch-readiness follow-up:
 The dry run is unsigned and local. It is not a published release and does not
 satisfy the signing or device gates.
 
+The notice numbers above are the Stage 20 snapshot. A 2026-12-07 follow-up added
+`gradle/maven-licenses.json`, generated from cached POMs with parent inheritance,
+so the SBOM now carries licences for 776 of 784 Maven components and only three
+parent-only POMs remain without one. The current gate status is in
+[LAUNCH_READINESS.md](../release/LAUNCH_READINESS.md).
+
 ## 6. Launch gate
 
-The public launch gate remains closed. The following are not satisfied:
+The public launch gate remains closed. [LAUNCH_READINESS.md](../release/LAUNCH_READINESS.md)
+tracks each item with its owner and required evidence. The following are not
+satisfied:
 
 1. Production Android keystore and Windows code-signing certificate.
 2. Android runtime, device, low-memory, battery, Doze, and poor-network
