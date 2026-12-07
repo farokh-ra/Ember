@@ -36,7 +36,7 @@ $JdkHome = if (Test-Path (Join-Path $PinnedJdkHome "bin\java.exe")) {
 } else {
     $PinnedJdkHome
 }
-$GradleHome = Join-Path $ToolchainRoot "gradle\gradle-9.9.1"
+$GradleHome = Join-Path $ToolchainRoot "gradle\gradle-9.9.3"
 # Keep this project's Gradle downloads and caches inside the repository so they
 # do not land in the user profile. The directory is gitignored. CI uses its own
 # managed cache instead.
@@ -97,7 +97,7 @@ if (-not $UseMsvc -and $hasMingw) {
     Remove-Item Env:\RUSTUP_TOOLCHAIN -ErrorAction SilentlyContinue
 }
 
-if (Test-Path (Join-Path $AndroidHome "platforms\android-37.0")) {
+if (Test-Path (Join-Path $AndroidHome "platforms\android-37.1")) {
     $localProperties = Join-Path $RepoRoot "local.properties"
     $sdkLine = "sdk.dir=$($AndroidHome.Replace('\', '\\'))"
     $current = if (Test-Path $localProperties) { Get-Content -LiteralPath $localProperties -Raw } else { "" }

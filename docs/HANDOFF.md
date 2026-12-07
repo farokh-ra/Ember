@@ -164,7 +164,7 @@ Supply chain and community files:
 | `package-release.ps1 -AllowUnsigned -AllowDirty` | Passed; SBOM and notice bundle emitted and verified |
 | CI on PR #28 | All seven jobs passed on `4c04d33`, including the Linux Android job and the Windows desktop job |
 | Android release build | `assembleRelease` and `bundleRelease` passed locally on 2026-12-07 after a lint-toolchain lock refresh; the Android CI job now builds both unsigned artifacts |
-| Maven licence map | `generate-maven-license-map.ps1` resolved 776 of 784 Maven components from cached POMs; `-Verify` rejects drift and CI runs it after the Android build |
+| Maven licence map | `generate-maven-license-map.ps1` resolved 729 of 736 Maven components from cached POMs; `-Verify` rejects drift and CI runs it after the Android build |
 | Repository hygiene | Passed; 377 files scanned |
 
 The full build finished in 8 minutes 10 seconds with `BUILD SUCCESSFUL`. The

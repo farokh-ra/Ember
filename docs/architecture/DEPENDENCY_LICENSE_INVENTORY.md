@@ -36,12 +36,12 @@ Build-only tools may use other licenses because they are not distributed with th
 | Tool | Pin | License | Use | Notes |
 |---|---|---|---|---|
 | JDK | Eclipse Temurin 21.0.13+9 | GPL-2.0-with-Classpath-Exception | Compile and bundle Windows runtime | Portable extraction; exact patch verified in Stage 03. |
-| Gradle | 9.9.2 | Apache-2.0 | Build orchestration | Wrapper committed; no system Gradle required. |
-| Kotlin | 2.4.21 | Apache-2.0 | Shared Kotlin and Compose code | Compose compiler aligned; AGP built-in Kotlin. |
-| Compose Multiplatform | 1.12.2 | Apache-2.0 | Shared UI and desktop runtime | Runtime and foundation 1.12.2. |
-| Compose Material3 | 1.9.0 | Apache-2.0 | Material components and theming | Current compatible Material3 line. |
-| Android Gradle Plugin | 9.5.2 | Apache-2.0 | Android build | Paired with Gradle 9.9.2 and compile SDK 37. |
-| Android compile SDK | 37 | Android SDK License | Compile Android app | Platform `android-37.0`; build-tools 36.0.0. |
+| Gradle | 9.9.3 | Apache-2.0 | Build orchestration | Wrapper committed; no system Gradle required. |
+| Kotlin | 2.5.0 | Apache-2.0 | Shared Kotlin and Compose code | Compose compiler aligned; AGP built-in Kotlin. |
+| Compose Multiplatform | 1.13.0 | Apache-2.0 | Shared UI and desktop runtime | Runtime and foundation 1.13.0; requires compile SDK 37.1. |
+| Compose Material3 | 1.13.0 | Apache-2.0 | Material components and theming | Aligned with Compose Multiplatform 1.13.0. |
+| Android Gradle Plugin | 9.5.3 | Apache-2.0 | Android build | Paired with Gradle 9.9.3 and compile SDK 37.1. |
+| Android compile SDK | 37.1 | Android SDK License | Compile Android app | Platform `android-37.1`; build-tools 36.0.0. |
 | Android target SDK | 37 | Android SDK License | Runtime behavior target | Re-check Google Play requirement at each release. |
 | Android minimum SDK | 28 | Android SDK License | Android 9 baseline | arm64-v8a required; x86_64 for emulator. |
 | Android NDK | 29.0.14206865 | Android SDK License | Cross-compile Rust core | Installed and verified in Stage 03. |
@@ -141,16 +141,16 @@ stages and are not current build dependencies.
 
 | Dependency | Pin | License | Platform | Purpose | Fallback |
 |---|---|---|---|---|---|
-| Kotlin standard library | 2.4.21 | Apache-2.0 | Both | Kotlin runtime. | Same Kotlin line only. |
-| Compose Multiplatform | 1.12.2 | Apache-2.0 | Both | Shared UI and desktop runtime. | Previous stable Compose line. |
-| Compose Material3 | 1.9.0 | Apache-2.0 | Both | Material components and theming. | Compose Material2 subset. |
+| Kotlin standard library | 2.5.0 | Apache-2.0 | Both | Kotlin runtime. | Same Kotlin line only. |
+| Compose Multiplatform | 1.13.0 | Apache-2.0 | Both | Shared UI and desktop runtime. | Aligned with Kotlin 2.5.0. |
+| Compose Material3 | 1.13.0 | Apache-2.0 | Both | Material components and theming. | Same Compose line only. |
 | kotlinx-coroutines-core | 1.11.0 | Apache-2.0 | Both | Structured concurrency, flows, dispatchers. | Java executors and callbacks. |
 | kotlinx-serialization-cbor | 1.13.0 | Apache-2.0 | Both | FFI envelope codec. | Hand-written CBOR codec. |
 | JNA | 5.14.0 | LGPL-2.1-or-later OR Apache-2.0 | Windows | C ABI binding. | JNI on Windows. |
 | androidx.activity:activity-compose | 1.13.0 | Apache-2.0 | Android | Compose activity host and result contracts. | Platform Activity integration without the Compose helper. |
 | androidx.core:core-ktx | 1.19.1 | Apache-2.0 | Android | Android compatibility helpers. | Android framework APIs with API checks. |
 | androidx.lifecycle:lifecycle-runtime-ktx | 2.11.0 | Apache-2.0 | Android | Lifecycle-aware coroutine scopes. | Explicit activity lifecycle observers. |
-| kotlin-test | 2.4.21 | Apache-2.0 | Both | Common assertions. | JUnit assertions directly. |
+| kotlin-test | 2.5.0 | Apache-2.0 | Both | Common assertions. | JUnit assertions directly. |
 | JUnit Jupiter | 6.1.3 | EPL-2.0 | Both | JVM test engine. | JUnit 5.13 line. |
 | kotlinx-coroutines-test | 1.11.0 | Apache-2.0 | Both | Deterministic coroutine tests. | Manual test dispatchers. |
 | Turbine | 1.2.1 | Apache-2.0 | Both | Flow testing. | Manual flow collection. |
@@ -187,7 +187,7 @@ JNA is used under the Apache-2.0 option. The LGPL option is not selected. Test-o
 | JDK redistribution | jpackage bundles a runtime under GPLv2+CE. | Include the JDK license, notices, and source availability; verify at Stage 19. |
 | Unicode data | `unicode-normalization` includes Unicode-3.0 data. | Include Unicode license notice. |
 | Fonts and icons | Material icons, Roboto, or Noto may carry Apache-2.0 or OFL-1.1 terms. | Inventory bundled fonts at Stage 03 and include notices. |
-| AndroidX/Kotlin version skew | Compose and lifecycle artifacts must align with Kotlin 2.4.21. | Use the Compose-managed versions and Gradle dependency locking; build in Stage 03. |
+| AndroidX/Kotlin version skew | Compose and lifecycle artifacts must align with Kotlin 2.5.0. | Use the Compose-managed versions and Gradle dependency locking; build in Stage 03. |
 | Test libraries in release | JUnit, Turbine, and test dispatchers must not ship. | Separate test configurations; inspect release artifacts at Stage 19. |
 | No analytics or crash SDK | A convenience SDK could become a hidden central dependency. | Prohibited by ADR-0009; dependency review rejects it. |
 

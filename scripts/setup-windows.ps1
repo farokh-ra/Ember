@@ -4,7 +4,7 @@
     Installs the pinned portable Windows toolchain without administrator rights.
 
 .DESCRIPTION
-    Installs JDK 21, Gradle 9.9.1, Rust 1.99.1, Android NDK r29, and (only when
+    Installs JDK 21, Gradle 9.9.3, Rust 1.99.1, Android NDK r29, and (only when
     no complete MSVC C++ workload is present) a portable MinGW-w64 toolchain
     under %LOCALAPPDATA%\NEXUS\toolchain.
 
@@ -23,7 +23,7 @@ $ErrorActionPreference = "Continue"
 $ToolchainRoot = Join-Path $env:LOCALAPPDATA "NEXUS\toolchain"
 $Downloads = Join-Path $ToolchainRoot "downloads"
 $JdkHome = Join-Path $ToolchainRoot "jdk\jdk-21.0.13+9"
-$GradleHome = Join-Path $ToolchainRoot "gradle\gradle-9.9.1"
+$GradleHome = Join-Path $ToolchainRoot "gradle\gradle-9.9.3"
 $MingwHome = Join-Path $ToolchainRoot "mingw\mingw64"
 $CargoHome = Join-Path $ToolchainRoot "cargo"
 $RustupHome = Join-Path $ToolchainRoot "rustup"
@@ -35,8 +35,8 @@ $RustVersion = "1.99.1"
 
 $JdkUrl = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip"
 $JdkSha256 = "a4dbaa05fca4bd89d84584e58c459bd732efebb1722af80ab13c6516832004f9"
-$GradleUrl = "https://services.gradle.org/distributions/gradle-9.9.1-bin.zip"
-$GradleSha256 = "d8a18a7a841dd5df825d35a685fad6f2d7f12ac0c280e57b67c27b4a520ba228"
+$GradleUrl = "https://services.gradle.org/distributions/gradle-9.9.3-bin.zip"
+$GradleSha256 = "4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b"
 $MingwUrl = "https://github.com/brechtsanders/winlibs_mingw/releases/download/16.2.0posix-23.1.3-14.0.0-ucrt-r3/winlibs-x86_64-posix-seh-gcc-16.2.0-llvm-23.1.3-mingw-w64ucrt-14.0.0-r3.zip"
 $MingwSha256 = "1f04e482797dc5f71fe2875cf2b743bfb9f5fd1de0955fdd3118438c0432ba5f"
 $RustupUrl = "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe"
@@ -95,11 +95,11 @@ if (-not (Test-Path (Join-Path $JdkHome "bin\java.exe")) -or $Force) {
 }
 
 if (-not (Test-Path (Join-Path $GradleHome "bin\gradle.bat")) -or $Force) {
-    $gradleZip = Join-Path $Downloads "gradle-9.9.1-bin.zip"
+    $gradleZip = Join-Path $Downloads "gradle-9.9.3-bin.zip"
     Get-PinnedFile -Url $GradleUrl -Destination $gradleZip -Sha256 $GradleSha256
     Expand-PinnedZip -Zip $gradleZip -Destination (Join-Path $ToolchainRoot "gradle")
 } else {
-    Write-Host "Using existing Gradle 9.9.1"
+    Write-Host "Using existing Gradle 9.9.3"
 }
 
 $vswhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -180,7 +180,7 @@ if (-not (Test-Path $ndkProperties) -or $Force) {
 }
 
 $sdkPackages = @(
-    @{ Directory = "platforms\android-37.0"; Package = "platforms/android-37.0" },
+    @{ Directory = "platforms\android-37.1"; Package = "platforms/android-37.1" },
     @{ Directory = "build-tools\36.0.0"; Package = "build-tools/36.0.0" }
 )
 foreach ($sdkPackage in $sdkPackages) {

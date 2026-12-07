@@ -561,9 +561,20 @@ All notable changes to Ember are recorded here. The format follows
   pinned local toolchain is absent, so the same scripts run in CI.
 - `build-native.ps1` supports `--locked` release builds and skips GNU-only import
   library and C harness steps when those tools are unavailable.
+- The Android and shared UI modules compile against Android platform 37.1, the
+  minimum that Compose Multiplatform 1.13.0 accepts. Gradle 9.9.3, Kotlin 2.5.0,
+  Compose Multiplatform 1.13.0, and AGP 9.5.3 are the current pins; CI and
+  `setup-windows.ps1` install `platforms;android-37.1`.
 
 ### Fixed
 
+- `main` resolves again after the grouped Gradle Dependabot update. The lockfiles,
+  SHA-256 verification metadata, and Maven licence map are regenerated for Kotlin
+  2.5.0 and Compose 1.13.0; merging those version bumps without the matching lock
+  state broke Android and Windows dependency verification. The metadata also
+  pins `guava-parent` 33.4.0-jre and `kotlinx-coroutines-bom` 1.6.4 and 1.8.0,
+  parent POMs that the CI dependency-graph and detekt resolution fetch on a cold
+  cache.
 - Desktop Escape now navigates back when no Compose child owns focus after
   mouse-only navigation.
 - Compact screen headers no longer duplicate the shell top-bar Back button;
@@ -602,7 +613,7 @@ All notable changes to Ember are recorded here. The format follows
   without licence data, including Ktor, logback, Bouncy Castle, and the MCP
   Kotlin SDK.
 - Maven licences in the SBOM now come from a committed map generated from cached
-  POMs. The map resolves 776 of 784 Maven components, only 3 parent-only POMs
+  POMs. The map resolves 729 of 736 Maven components, only 3 parent-only POMs
   remain without a licence, and CI verifies it. The SBOM and notice bundle now
   carry real licences for the networking, logging, cryptography, and MCP
   libraries instead of `NOASSERTION`.
