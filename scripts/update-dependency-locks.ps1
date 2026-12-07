@@ -11,7 +11,9 @@
 
     The command intentionally includes debug and release variants and the shared
     JVM tests so that a later CI resolution does not discover a module that is
-    absent from the lock or verification state.
+    absent from the lock or verification state. It then regenerates
+    gradle/maven-licenses.json from the cached POMs so the SBOM keeps licence
+    data for the new graph.
 #>
 [CmdletBinding()]
 param(
@@ -55,6 +57,10 @@ try {
         ForEach-Object { Write-Host "  $($_.FullName.Substring($RepoRoot.Length + 1))" }
     Get-ChildItem gradle\verification-metadata.xml -ErrorAction SilentlyContinue |
         ForEach-Object { Write-Host "  gradle\verification-metadata.xml" }
+
+    Write-Host ""
+    Write-Host "Regenerating the Maven licence map..."
+    & (Join-Path $PSScriptRoot "generate-maven-license-map.ps1")
     Write-Host ""
     Write-Host "Review the diff, then run .\scripts\build.ps1 -WithDependencyScan."
 } finally {

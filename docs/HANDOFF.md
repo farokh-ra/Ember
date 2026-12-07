@@ -79,8 +79,11 @@ files. It still does not publish a release.
   plugin and Maven graph.
 - `scripts/generate_sbom.py` emits a deterministic CycloneDX 1.5 SBOM and an
   optional third-party notice bundle.
-- `scripts/update-dependency-locks.ps1` regenerates the lock and verification
-  state after an intentional dependency change.
+- `gradle/maven-licenses.json` records Maven licences resolved from cached POMs;
+  `scripts/generate-maven-license-map.ps1` regenerates or verifies it and CI
+  rejects drift.
+- `scripts/update-dependency-locks.ps1` regenerates the lock, verification, and
+  licence-map state after an intentional dependency change.
 - `package-release.ps1` emits the SBOM and notice bundle, records both in the
   manifest, and `verify-release.ps1` rejects a missing or malformed bundle.
 - The Windows app image includes `LICENSE.md` and `THIRD_PARTY_NOTICES.md`.
@@ -161,6 +164,7 @@ Supply chain and community files:
 | `package-release.ps1 -AllowUnsigned -AllowDirty` | Passed; SBOM and notice bundle emitted and verified |
 | CI on PR #28 | All seven jobs passed on `4c04d33`, including the Linux Android job and the Windows desktop job |
 | Android release build | `assembleRelease` and `bundleRelease` passed locally on 2026-12-07 after a lint-toolchain lock refresh; the Android CI job now builds both unsigned artifacts |
+| Maven licence map | `generate-maven-license-map.ps1` resolved 776 of 784 Maven components from cached POMs; `-Verify` rejects drift and CI runs it after the Android build |
 | Repository hygiene | Passed; 377 files scanned |
 
 The full build finished in 8 minutes 10 seconds with `BUILD SUCCESSFUL`. The
@@ -168,7 +172,9 @@ unsigned dry run is local evidence, not a published release.
 
 ## Launch blockers
 
-The public launch gate remains closed on:
+The public launch gate remains closed. It is tracked item by item, with owners
+and required evidence, in
+[release/LAUNCH_READINESS.md](release/LAUNCH_READINESS.md). The open items are:
 
 1. production Android keystore and Windows code-signing certificate;
 2. Android runtime, device, low-memory, battery, Doze, and poor-network evidence;

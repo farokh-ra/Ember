@@ -185,7 +185,7 @@ Useful narrower commands:
 # Add dependency, advisory, and SBOM gates
 .\scripts\build.ps1 -WithDependencyScan
 
-# Regenerate Gradle locks and verification metadata after a dependency change
+# Regenerate Gradle locks, verification metadata, and the Maven licence map
 .\scripts\update-dependency-locks.ps1
 ```
 

@@ -58,6 +58,18 @@ diff. That failure is intentional.
 - `Cargo.lock` through `cargo metadata --locked` (Cargo purls);
 - `gradle/verification-metadata.xml` (Maven purls).
 
+Maven licences come from `gradle/maven-licenses.json`, a committed map that
+`scripts/generate-maven-license-map.ps1` builds from the cached POMs. The script
+follows the Maven parent chain when a child POM omits `<licenses>` and normalises
+known names and URLs to SPDX identifiers; anything unrecognised keeps its POM
+name. Keeping the map committed means the SBOM job stays offline and does not
+need a Gradle cache. `scripts/update-dependency-locks.ps1` regenerates the map
+with the locks, and CI verifies it in the Android job after the cache is warm.
+Because Gradle caches differ between platforms, `-Verify` ignores a local-only
+Gradle plugin marker instead of failing; any other component the local cache
+resolves but the map omits is treated as drift. If the map is missing, the
+generator falls back to a small built-in allowlist.
+
 Workspace crates are represented by the Ember application component. The SBOM
 contains no timestamp or random serial number, so the same lock data produces
 byte-identical JSON. It records protocol v1, identify `0.1.0-stage-12`, storage
@@ -131,6 +143,13 @@ On 2026-11-27 an unsigned dry run produced:
 The dry run is local and unsigned. It is not a published release.
 
 ## 7. What is still not proven
+
+The 2026-12-07 review in [LAUNCH_READINESS.md](LAUNCH_READINESS.md) found that
+972 of 1,166 components carried licence data before the licence map existed.
+Finding F1 is closed by `gradle/maven-licenses.json`: 776 of the 784 Maven
+components now carry a licence resolved from their POM, and the regenerated SBOM
+reports 3 without one — the `org.sonatype.oss:oss-parent` 5, 7, and 9 parent-only
+POMs, which are not distributed. CI verifies the map stays current.
 
 - Gradle verification metadata has been exercised by CI on Windows and Linux for
   the CI task set. The Android CI job now also builds the unsigned release APK

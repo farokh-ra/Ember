@@ -172,11 +172,13 @@ rewrites the original signed record.
   CI verifies the metadata on Windows and Linux for its task set, including the
   unsigned Android release APK and AAB. Reproducibility is claimed for inputs
   and checksums, not bit-identical output.
-- The notice bundle is generated best-effort from local archives. Some build-only
-  components ship no licence file; a public release still needs a reviewed bundle
-  with no unexplained component.
+- The notice bundle is generated best-effort. Maven licences come from a
+  committed map resolved from cached POMs; only three parent-only POMs remain
+  without a licence, and CI rejects map drift. A public release still needs a
+  reviewed bundle with no unexplained component.
 - No public release has exercised the supply-chain artifacts, and no lawyer has
-  reviewed the notice bundle.
+  reviewed the notice bundle. The full gate, with owners and required evidence,
+  is tracked in [docs/release/LAUNCH_READINESS.md](docs/release/LAUNCH_READINESS.md).
 
 ## Architecture
 
