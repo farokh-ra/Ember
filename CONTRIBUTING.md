@@ -97,7 +97,7 @@ Examples:
 feat(android): add foreground service notification
 fix(core): reject blank peer identifiers
 docs(setup): document the MinGW fallback
-build(deps): pin Compose Material3 to 1.9.0
+build(deps): pin Compose Material3 to 1.13.0
 ```
 
 Use `!` after the type or scope and a `BREAKING CHANGE:` footer for incompatible
@@ -160,7 +160,7 @@ reproduction, and any known mitigation.
 
 ### Kotlin and Compose
 
-- Kotlin 2.4.21, JVM target 21, official Kotlin code style.
+- Kotlin 2.5.0, JVM target 21, official Kotlin code style.
 - Four-space indentation, 120-character line limit.
 - Public declarations use explicit visibility and KDoc where the contract is not
   obvious.

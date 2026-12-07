@@ -11,7 +11,12 @@ kotlin {
     jvm()
     android {
         namespace = "io.nexus.ui"
-        compileSdk = 37
+        compileSdk {
+            version =
+                release(37) {
+                    minorApiLevel = 1
+                }
+        }
         minSdk = 28
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_21)

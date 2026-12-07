@@ -85,11 +85,11 @@ Resolution: `scripts/generate-maven-license-map.ps1` now builds the committed
 `gradle/maven-licenses.json` from the cached POMs, following the Maven parent
 chain and normalising known names and URLs to SPDX identifiers.
 `scripts/generate_sbom.py` reads that map, so the SBOM job stays offline. The map
-resolves 776 of the 784 Maven components. Five of the remaining eight are covered
+resolves 729 of the 736 Maven components. Four of the remaining seven are covered
 by the generator's allowlist, so the regenerated SBOM reports 3 components
 without a licence: `org.sonatype.oss:oss-parent` 5, 7, and 9, which are
-parent-only POMs that are not distributed. The other three map gaps are Gradle
-plugin markers and an empty placeholder artifact. `update-dependency-locks.ps1`
+parent-only POMs that are not distributed. The other four map gaps are three
+Gradle plugin markers and an empty placeholder artifact. `update-dependency-locks.ps1`
 regenerates the map with the locks, and the Android CI job runs
 `generate-maven-license-map.ps1 -Verify` once the Gradle cache is warm.
 

@@ -82,10 +82,10 @@ again at release time; a Play upload was not attempted.
 | Component | Pin | Notes |
 |---|---|---|
 | JDK | Temurin 21.0.13+9 | Bundled runtime for Windows; CI uses Temurin 21. |
-| Gradle | 9.9.2 | Wrapper committed. |
-| Kotlin | 2.4.21 | |
-| Compose Multiplatform | 1.12.2 | |
-| Android Gradle Plugin | 9.5.2 | |
+| Gradle | 9.9.3 | Wrapper committed. |
+| Kotlin | 2.5.0 | |
+| Compose Multiplatform | 1.13.0 | |
+| Android Gradle Plugin | 9.5.3 | |
 | Android build tools | 36.0.0 | |
 | Android NDK | 29.0.14206865 | Android Rust cross-build. |
 | Rust | 1.99.1, edition 2024 | Release uses `--locked`. |

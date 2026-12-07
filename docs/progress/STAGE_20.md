@@ -139,7 +139,7 @@ satisfy the signing or device gates.
 
 The notice numbers above are the Stage 20 snapshot. A 2026-12-07 follow-up added
 `gradle/maven-licenses.json`, generated from cached POMs with parent inheritance,
-so the SBOM now carries licences for 776 of 784 Maven components and only three
+so the SBOM now carries licences for 729 of 736 Maven components and only three
 parent-only POMs remain without one. The current gate status is in
 [LAUNCH_READINESS.md](../release/LAUNCH_READINESS.md).
 

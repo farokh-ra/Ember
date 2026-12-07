@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Android-28%2B-3DDC84?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Android 28+" />
   <img src="https://img.shields.io/badge/Windows-10%2F11-0078D4?style=flat-square&amp;logo=windows11&amp;logoColor=white" alt="Windows 10 and 11" />
   <img src="https://img.shields.io/badge/Rust-1.99.1-000000?style=flat-square&amp;logo=rust" alt="Rust 1.99.1" />
-  <img src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=flat-square&amp;logo=kotlin&amp;logoColor=white" alt="Kotlin 2.4.21" />
+  <img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?style=flat-square&amp;logo=kotlin&amp;logoColor=white" alt="Kotlin 2.5.0" />
 </p>
 
 <p align="center">
@@ -65,7 +65,7 @@ rewrites the original signed record.
 |---|---|
 | **Current stage** | 20 repository deliverables complete; public launch blocked |
 | **Platforms** | Android 8.0+ (API 28) · Windows 10/11 x64 |
-| **UI** | Kotlin 2.4.21 · Compose Multiplatform 1.12.2 |
+| **UI** | Kotlin 2.5.0 · Compose Multiplatform 1.13.0 |
 | **Core** | Rust 1.99.1 · ABI 1 · FFI interface 1.11.0 · 51 callable methods |
 | **Protocol** | Protocol v1 · identify `0.1.0-stage-12` · storage schema v11 · `/nexus/file/1` · `/nexus/index/1` |
 | **Network** | QUIC v1 · TCP + Noise + Yamux · Kademlia DHT · Relay v2 · DCUtR · AutoNAT |
@@ -403,12 +403,12 @@ runs from any extracted directory. The native core is packaged under
 | Tool | Pin |
 |---|---|
 | JDK | Eclipse Temurin 21.0.13+9 |
-| Gradle | 9.9.2 (wrapper committed) |
-| Kotlin | 2.4.21 |
-| Compose Multiplatform | 1.12.2 |
-| Compose Material3 | 1.9.0 |
-| Android Gradle Plugin | 9.5.2 |
-| Android compile and target SDK | 37 |
+| Gradle | 9.9.3 (wrapper committed) |
+| Kotlin | 2.5.0 |
+| Compose Multiplatform | 1.13.0 |
+| Compose Material3 | 1.13.0 |
+| Android Gradle Plugin | 9.5.3 |
+| Android compile and target SDK | 37.1 |
 | Android minimum SDK | 28 |
 | Android build tools | 36.0.0 |
 | Android NDK | 29.0.14206865 |
