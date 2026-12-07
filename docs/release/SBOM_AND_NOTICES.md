@@ -146,7 +146,7 @@ The dry run is local and unsigned. It is not a published release.
 
 The 2026-12-07 review in [LAUNCH_READINESS.md](LAUNCH_READINESS.md) found that
 972 of 1,166 components carried licence data before the licence map existed.
-Finding F1 is closed by `gradle/maven-licenses.json`: 776 of the 784 Maven
+Finding F1 is closed by `gradle/maven-licenses.json`: 729 of the 736 Maven
 components now carry a licence resolved from their POM, and the regenerated SBOM
 reports 3 without one — the `org.sonatype.oss:oss-parent` 5, 7, and 9 parent-only
 POMs, which are not distributed. CI verifies the map stays current.
