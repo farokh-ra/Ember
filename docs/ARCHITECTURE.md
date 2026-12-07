@@ -585,7 +585,7 @@ Platform-specific presentation is allowed for pickers, notifications, background
 - Android: Gradle, Kotlin, Compose Multiplatform, Rust `cdylib` for arm64-v8a and x86_64, signed APK/AAB.
 - Windows: Gradle, Compose Desktop, `jpackage` app image, WiX 3.14.1 per-user MSI, portable ZIP, signed executable and installer.
 - Rust: Cargo workspace, edition 2024, pinned toolchain, `cargo-deny`, `cargo-audit`, `cargo-nextest`.
-- JDK 21 LTS, Gradle 9.9.2, Kotlin 2.4.21, Compose 1.12.2, AGP 9.5.2, Rust 1.99.1, NDK 29.0.14206865.
+- JDK 21 LTS, Gradle 9.9.3, Kotlin 2.5.0, Compose 1.13.0, AGP 9.5.3, Rust 1.99.1, NDK 29.0.14206865.
 - No dynamic versions in release builds. `Cargo.lock` is committed; Gradle dependency locking and an SBOM remain pre-release requirements.
 - License policy and the direct dependency inventory are in [DEPENDENCY_LICENSE_INVENTORY.md](architecture/DEPENDENCY_LICENSE_INVENTORY.md).
 

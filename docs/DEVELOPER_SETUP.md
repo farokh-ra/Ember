@@ -44,7 +44,7 @@ accepted interactively. If `android.exe` already exists under
 The current Android CLI replaces the deprecated `sdkmanager` interface. Use
 `android sdk install "<package>"` for new automation; `setup-windows.ps1`
 supports both. Package identifiers use a slash, for example
-`platforms/android-37.0`, not the old semicolon form.
+`platforms/android-37.1`, not the old semicolon form.
 
 ## 3. Automated setup
 
@@ -62,17 +62,17 @@ Do not weaken the machine-wide policy just for this repository. Then run:
 
 The script:
 
-1. Downloads JDK 21.0.13+9, Gradle 9.9.1, Rust 1.99.1, the Android NDK r29, and
+1. Downloads JDK 21.0.13+9, Gradle 9.9.3, Rust 1.99.1, the Android NDK r29, and
    the Android platform/build-tools if missing.
 2. Verifies every downloaded archive against a pinned SHA-256 checksum.
 3. Detects a complete Visual Studio C++ workload through `vswhere.exe`.
 4. Installs portable MinGW-w64 GCC 16.2.0 only when MSVC C++ tools are absent.
 5. Installs the Rust `aarch64-linux-android` and `x86_64-linux-android` targets,
    plus Clippy and rustfmt.
-6. Installs the Android platform `android-37.0` and build-tools `36.0.0` if they
+6. Installs the Android platform `android-37.1` and build-tools `36.0.0` if they
    are missing.
 
-Builds always run through the committed wrapper, which pins Gradle 9.9.2. The
+Builds always run through the committed wrapper, which pins Gradle 9.9.3. The
 local Gradle command-line install from the setup script is a convenience for
 ad-hoc commands; `gradlew.bat` is authoritative.
 
@@ -81,7 +81,7 @@ Everything is installed under `%LOCALAPPDATA%\NEXUS\toolchain`:
 ```text
 %LOCALAPPDATA%\NEXUS\toolchain
 ├── jdk\jdk-21.0.13+9
-├── gradle\gradle-9.9.1
+├── gradle\gradle-9.9.3
 ├── mingw\mingw64
 ├── rustup
 ├── cargo
@@ -148,7 +148,7 @@ Expected highlights:
 
 ```text
 openjdk version "21.0.13" 2026-10-20 LTS
-Gradle 9.9.1
+Gradle 9.9.3
 rustc 1.99.1
 cargo 1.99.1
 ```
@@ -233,11 +233,11 @@ down machine.
 | Tool | Version | Source |
 |---|---|---|
 | Eclipse Temurin JDK | 21.0.13+9 | <https://github.com/adoptium/temurin21-binaries/releases> |
-| Gradle | 9.9.1 | <https://services.gradle.org/distributions/gradle-9.9.1-bin.zip> |
-| Kotlin | 2.4.21 | Resolved by Gradle from Maven Central and Google Maven. |
+| Gradle | 9.9.3 | <https://services.gradle.org/distributions/gradle-9.9.3-bin.zip> |
+| Kotlin | 2.5.0 | Resolved by Gradle from Maven Central and Google Maven. |
 | Rust | 1.99.1 | rustup, channel pinned by `rust-toolchain.toml`. |
 | Android NDK | 29.0.14206865 | Android SDK package `ndk/29.0.14206865`. |
-| Android platform | 37.0 | Android SDK package `platforms/android-37.0`. |
+| Android platform | 37.1 | Android SDK package `platforms/android-37.1`. |
 | Android build tools | 36.0.0 | Android SDK package `build-tools/36.0.0`. |
 | MinGW-w64 GCC | 16.2.0 | <https://github.com/brechtsanders/winlibs_mingw/releases> only if MSVC C++ tools are absent. |
 
@@ -299,16 +299,16 @@ the app's test hooks and logs as the source of truth.
 |---|---|
 | `cannot be loaded because running scripts is disabled` | Allow scripts for the current process: `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, then run the script. Do not change the machine-wide policy. |
 | `JAVA_HOME is not set` or Gradle picks another JDK | Dot-source `scripts\dev-env.ps1` in the current shell. Close terminals that still hold an older `JAVA_HOME`. |
-| `SDK location not found` | Confirm `%LOCALAPPDATA%\Android\Sdk\platforms\android-37.0` exists, then re-run `dev-env.ps1` to rewrite `local.properties`. |
+| `SDK location not found` | Confirm `%LOCALAPPDATA%\Android\Sdk\platforms\android-37.1` exists, then re-run `dev-env.ps1` to rewrite `local.properties`. |
 | `linker 'link.exe' not found` | The MSVC C++ workload is missing. Re-run `setup-windows.ps1` for the MinGW fallback, or install the Visual Studio C++ workload and Windows SDK and use `-UseMsvc`. |
 | `linker 'gcc.exe' not found` | MinGW is not on `PATH`. Dot-source `dev-env.ps1` and confirm `%LOCALAPPDATA%\NEXUS\toolchain\mingw\mingw64\bin\gcc.exe` exists. |
 | `sdkmanager` reports deprecation | Expected. Use `android sdk install`, or the fallback in `setup-windows.ps1`. |
 | Native tool output appears as a PowerShell error record | Windows PowerShell 5.1 renders native stderr as `NativeCommandError` even when the tool succeeds. The Ember scripts check the process exit code and fail only on a non-zero result. Treat exit code 0 as success. |
 | `Package ndk not found` with old syntax | Use `android sdk install "ndk/29.0.14206865"`; the semicolon form is from the deprecated CLI. |
-| Spotless configuration-cache failure | Configuration cache is intentionally disabled in `gradle.properties` because Spotless 8.11.0 cannot serialize its line-ending policy under Gradle 9.9.1. Do not re-enable it until the formatter supports the combination. |
+| Spotless configuration-cache failure | Configuration cache is intentionally disabled in `gradle.properties` because Spotless 8.11.0 cannot serialize its line-ending policy under Gradle 9.9.x. Do not re-enable it until the formatter supports the combination. |
 | Gradle runs out of memory | The root build sets `-Xmx4g`. Close other Gradle daemons with `.\gradlew.bat --stop`. |
 | Kotlin tests are not found | Tests live in `src/jvmTest`, not `src/commonTest`, in Stage 03. Add new tests there unless a later stage enables Android host or common tests. |
-| Material3 version looks older than Compose | Compose Multiplatform 1.12.2 resolves Material3 1.9.0. That is the current compatible Material3 line and is pinned explicitly in the version catalog. |
+| Material3 version looks older than Compose | Compose Multiplatform 1.13.0 and Compose Material3 1.13.0 are aligned and pinned explicitly in the version catalog. |
 | Rust dependency scan tools are missing | Install the pinned versions shown in section 5, then re-run with `-WithDependencyScan`. |
 | Android license error in CI or locally | Run `sdkmanager --licenses`, accept all listed licenses, and verify the SDK path. |
 | Corporate proxy blocks downloads | Configure `HTTPS_PROXY` and `NO_PROXY` for the shell before running setup. Checksums still apply. |
