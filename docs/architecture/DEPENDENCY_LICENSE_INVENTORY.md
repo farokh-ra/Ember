@@ -3,9 +3,9 @@
 | Field | Value |
 |---|---|
 | Document ID | NEXUS-ARCH-DEPS-001 |
-| Version | 2.0.0 |
+| Version | 2.0.1 |
 | Status | Stage 20 supply-chain controls implemented; public-release evidence still pending |
-| Date | 2026-11-26 |
+| Date | 2026-12-07 |
 | Policy source | [ADR-0009](../decisions/ADR-0009-build-packaging-dependency-policy.md) |
 | Architecture | [ARCHITECTURE.md](../ARCHITECTURE.md) |
 
@@ -21,7 +21,7 @@ The inventory covers:
 - Build, packaging, test, and audit tools.
 - Known transitive and platform-specific risks.
 
-It does not list every transitive crate. `cargo-deny`, Gradle license reporting, and the CycloneDX SBOM are authoritative for the full graph at release time.
+It does not list every transitive crate. `cargo-deny`, Gradle license reporting, and the CycloneDX SBOM are authoritative for the full graph at release time. Maven licences in the SBOM come from `gradle/maven-licenses.json`, generated from cached POMs so the full Maven graph can be audited offline.
 
 ## 2. License policy summary
 

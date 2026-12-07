@@ -597,6 +597,15 @@ All notable changes to Ember are recorded here. The format follows
   Android Gradle plugin 9.5.3 lint toolchain, so `assembleRelease` and
   `bundleRelease` no longer fail on a locked `lint-gradle:32.5.2`. CI builds the
   unsigned Android release APK and AAB to keep the release variant covered.
+- A launch-readiness tracker records every remaining gate item with its owner,
+  required evidence, and status. Its first review found 194 Maven SBOM components
+  without licence data, including Ktor, logback, Bouncy Castle, and the MCP
+  Kotlin SDK.
+- Maven licences in the SBOM now come from a committed map generated from cached
+  POMs. The map resolves 776 of 784 Maven components, only 3 parent-only POMs
+  remain without a licence, and CI verifies it. The SBOM and notice bundle now
+  carry real licences for the networking, logging, cryptography, and MCP
+  libraries instead of `NOASSERTION`.
 
 ### Security
 

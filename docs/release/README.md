@@ -12,6 +12,7 @@ Ember 0.1.0.
 | [RELEASE_NOTES_0.1.0.md](RELEASE_NOTES_0.1.0.md) | User-facing release notes, install, upgrade, and known limits. |
 | [ACCESSIBILITY_AND_LOCALIZATION.md](ACCESSIBILITY_AND_LOCALIZATION.md) | What is tested, what is missing, and the review plan. |
 | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | Product limits, platform evidence gaps, and public-launch blockers. |
+| [LAUNCH_READINESS.md](LAUNCH_READINESS.md) | Single source of truth for the launch gate: items, owners, evidence, and the SBOM review status. |
 | [POST_LAUNCH_MAINTENANCE.md](POST_LAUNCH_MAINTENANCE.md) | Channels, cadence, security response, rollback, and post-launch review. |
 | [SBOM_AND_NOTICES.md](SBOM_AND_NOTICES.md) | Gradle locks, verification metadata, CycloneDX SBOM, and third-party notice bundle. |
 
@@ -24,6 +25,8 @@ Ember 0.1.0.
 | `scripts/verify-release.ps1` | Re-verifies a release directory without rebuilding. |
 | `scripts/measure-performance.ps1` | Measures startup, working set, idle CPU, and package sizes. |
 | `scripts/build-native.ps1` | Builds and strips the native cores used by both packages. |
+| `scripts/update-dependency-locks.ps1` | Regenerates the Gradle lockfiles, verification metadata, and Maven licence map. |
+| `scripts/generate-maven-license-map.ps1` | Generates or verifies `gradle/maven-licenses.json` from cached Maven POMs. |
 
 ## Release gates
 
@@ -48,7 +51,8 @@ and on production signing material.
 
 Stage 20 adds the public protocol, governance, disclosure, infrastructure,
 known-limitations, and maintenance documents, but it does not close those gates.
-The current blockers are listed in
+Current status, owners, and evidence requirements are tracked in
+[LAUNCH_READINESS.md](LAUNCH_READINESS.md); the narrative gaps are in
 [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) and
 [../progress/STAGE_20.md](../progress/STAGE_20.md). No public release has been
 published.

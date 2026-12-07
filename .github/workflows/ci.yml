@@ -192,6 +192,9 @@ jobs:
       - name: Verify dependency locks are current
         run: git diff --exit-code -- '*gradle.lockfile' 'gradle/verification-metadata.xml'
 
+      - name: Verify the Maven licence map is current
+        run: pwsh -NoProfile -File ./scripts/generate-maven-license-map.ps1 -Verify
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
