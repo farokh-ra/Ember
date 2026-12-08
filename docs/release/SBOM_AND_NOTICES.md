@@ -3,7 +3,7 @@
 **Status:** Implemented for local and CI packaging; not yet exercised with a
 production-signed public release
 **Applies to:** Ember `0.1.x` release candidates
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-09
 
 This document describes the supply-chain evidence Ember produces for a release:
 
@@ -150,6 +150,11 @@ Finding F1 is closed by `gradle/maven-licenses.json`: 729 of the 736 Maven
 components now carry a licence resolved from their POM, and the regenerated SBOM
 reports 3 without one — the `org.sonatype.oss:oss-parent` 5, 7, and 9 parent-only
 POMs, which are not distributed. CI verifies the map stays current.
+
+The 2026-12-07 review artifact predates the Kotlin 2.5.0 lock refresh. The
+current graph has 736 Maven components and should produce an SBOM with 1,118
+components in total. The expected state, review procedure, and sign-off record
+are in [SBOM_REVIEW.md](SBOM_REVIEW.md).
 
 - Gradle verification metadata has been exercised by CI on Windows and Linux for
   the CI task set. The Android CI job now also builds the unsigned release APK
