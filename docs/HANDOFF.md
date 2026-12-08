@@ -253,7 +253,9 @@ is still closed. Work in this order:
 2. Supply the production Android keystore and Windows code-signing material,
    then build and verify signed artifacts. Signing keys stay outside the
    repository.
-3. Review and approve the generated SBOM and third-party notice bundle.
+3. Review and approve the regenerated SBOM and third-party notice bundle using
+   [release/SBOM_REVIEW.md](release/SBOM_REVIEW.md), which records the expected
+   state for the Kotlin 2.5.0 locks and the sign-off table.
 4. Run a closed alpha or beta and record failures and fixes.
 5. Recruit an independent client implementer or operator, or explicitly scope a
    limited preview without an interoperability claim.

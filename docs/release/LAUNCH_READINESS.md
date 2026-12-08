@@ -1,10 +1,11 @@
 # Launch Readiness Tracker
 
-**Status:** Public launch not approved. L4 has its engineering gap closed and
-still needs owner review; the rest need signing material, prepared hardware,
-external participants, or owner decisions
+**Status:** Public launch not approved. L4's engineering gap is closed but the
+Kotlin 2.5.0 graph still needs an artifact re-review and owner review; the rest
+need signing material, prepared hardware, external participants, or owner
+decisions
 **Applies to:** Ember `0.1.x`
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-09
 
 This file is the single source of truth for the public launch gate. It replaces
 the scattered blocker lists in [HANDOFF.md](../HANDOFF.md),
@@ -21,7 +22,7 @@ No roadmap stage remains. Every remaining item is launch readiness.
 | L1 | Production release signing | Open | Project owner | Android keystore and Windows Authenticode certificate; `verify-release.ps1 -RequireSigned` passes on real artifacts |
 | L2 | Android runtime evidence | Open | Device tester | Install on arm64 and x86_64; startup, import, publish, profile, provider search and cancellation, download; Doze, low-memory, battery, and poor-network runs recorded |
 | L3 | Windows 11 runtime evidence | Open | Windows 11 tester | MSI install, upgrade from the previous version, launch, uninstall; portable ZIP launch; startup and working-set numbers from a Windows 11 machine |
-| L4 | SBOM and notice review | In progress | Maintainer and owner | Regenerated SBOM and notice bundle reviewed with no unexplained component; F1 (licence coverage) is closed, owner review remains |
+| L4 | SBOM and notice review | Open — re-review pending | Maintainer and owner | SBOM and notice bundle for the Kotlin 2.5.0 graph reviewed with no unexplained component; checklist and sign-off in [SBOM_REVIEW.md](SBOM_REVIEW.md) |
 | L5 | Independent interoperability | Open | External implementer or operator | At least one independent client or operator result, or an explicitly scoped limited preview without an interoperability claim |
 | L6 | Public infrastructure directory | Open | Owner and operators | A directory of independent operators with contact and policy information |
 | L7 | Closed alpha or beta | Open | Maintainer and testers | Recorded runs on real devices and networks, with failures and fixes |
@@ -46,6 +47,13 @@ repository side of L9.
 
 ## 3. Review: SBOM and notice bundle
 
+**Status:** re-review pending. The 2026-12-07 review predates the Kotlin 2.5.0
+lock refresh, so its component counts no longer describe `main`. The expected
+state for the current locks, the review procedure, and the sign-off record are
+in [SBOM_REVIEW.md](SBOM_REVIEW.md).
+
+### 3.1 2026-12-07 review (superseded)
+
 Review date: 2026-12-07. Source artifact: CI run `47707111205`, artifact
 `ember-sbom` (`ember-0.1.0.cdx.json`, 763,840 bytes).
 
@@ -57,7 +65,7 @@ Checks that passed:
 - every component has `type`, `name`, `version`, `bom-ref`, and a `pkg:` purl;
 - all 382 Cargo components carry a licence expression.
 
-### Finding F1: Maven licence coverage (closed 2026-12-07)
+#### Finding F1: Maven licence coverage (closed 2026-12-07)
 
 972 of 1,166 components carried licence data in the reviewed artifact. 194
 Maven components had no `licenses` entry, and 191 of those were
@@ -97,8 +105,27 @@ The regenerated SBOM records the remaining count in
 `ember:maven-components-without-license`, and the notice table now prints real
 licences for Ktor, logback, Bouncy Castle, and the MCP Kotlin SDK.
 
-F1 is closed as an engineering gap. L4 still needs the owner to review the
-regenerated bundle and confirm no component is unexplained.
+F1 is closed as an engineering gap and stays closed.
+
+The 2026-12-07 artifact was generated before `358819c` refreshed the locks for
+Kotlin 2.5.0, Compose 1.13.0, and AGP 9.5.3. That change moved the Maven graph
+from 784 to 736 components, so the artifact's counts are history, not current
+evidence.
+
+### 3.2 Review of the Kotlin 2.5.0 graph (pending)
+
+For `main` at `a2cae6d` the SBOM should contain 1,118 components: 382 Rust
+crates and 736 Maven components, with 3 Maven components unlicensed (the
+`org.sonatype.oss:oss-parent` 5, 7, and 9 parent-only POMs). The shipped Maven
+runtime set is 214 components, all Apache-2.0; Ktor, the MCP Kotlin SDK,
+logback, and Bouncy Castle appear only in build and development configurations.
+That also corrects the 2026-12-07 review's assumption that those four groups
+were runtime code: the lockfiles resolve them in `composeHotReloadMcp`,
+`androidLintTool`, and Gradle plugin resolution, not on a shipped runtime
+classpath.
+[SBOM_REVIEW.md](SBOM_REVIEW.md) records the derivation, the checks, and the
+sign-off table. L4 closes when the owner records an approval there for a
+regenerated SBOM and a reviewed notice bundle.
 
 The Windows desktop build ships a 2,933-byte summary at
 `app/resources/THIRD_PARTY_NOTICES.md`. The full bundle is produced only by the
@@ -117,8 +144,8 @@ runtime evidence.
 
 ## 5. Next actions
 
-1. Re-review the regenerated SBOM and third-party notice bundle (L4), and have
-   the owner confirm that no component is unexplained.
+1. Re-review the regenerated SBOM and third-party notice bundle (L4) using
+   [SBOM_REVIEW.md](SBOM_REVIEW.md), and have the owner record a decision there.
 2. Obtain production signing material and run signed packaging plus verification
    (L1, L9).
 3. Collect Android and Windows 11 runtime evidence on prepared hardware (L2, L3).
