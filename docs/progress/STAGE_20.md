@@ -163,9 +163,9 @@ satisfied:
 Stage 20 cannot close these gaps from a repository. It records them honestly
 instead of presenting documentation as launch evidence. The SBOM and
 third-party notice review for the Kotlin 2.5.0 graph was completed on
-2026-12-09 and is recorded in [SBOM_REVIEW.md](../release/SBOM_REVIEW.md); owner
-acceptance is recorded by merging the review pull request, and a signed release
-must reproduce the reviewed bundle and keep its exception counts visible.
+2026-12-09 and is recorded in [SBOM_REVIEW.md](../release/SBOM_REVIEW.md); the
+owner accepted it in PR #53, merged as `da3eea0`, and a signed release must
+reproduce the reviewed bundle and keep its exception counts visible.
 
 ## 7. Decisions
 
