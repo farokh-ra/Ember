@@ -3,7 +3,7 @@
 **Status:** Implemented for local and CI packaging; not yet exercised with a
 production-signed public release
 **Applies to:** Ember `0.1.x` release candidates
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-09
 
 This document describes the supply-chain evidence Ember produces for a release:
 
@@ -151,14 +151,22 @@ components now carry a licence resolved from their POM, and the regenerated SBOM
 reports 3 without one — the `org.sonatype.oss:oss-parent` 5, 7, and 9 parent-only
 POMs, which are not distributed. CI verifies the map stays current.
 
+The 2026-12-09 re-review confirmed the CI artifact for `a2cae6d` (run
+`47872330348`) has 1,118 components: 382 Rust and 736 Maven, with 3 Maven
+parent-only POMs unlicensed. The reviewed notice bundle contains 316 unique
+texts; its 46 Rust and 459 Maven missing-text exceptions are classified in
+[SBOM_REVIEW.md](SBOM_REVIEW.md) section 5.1. A fresh local generation matched
+the CI artifact after normalising line endings.
+
 - Gradle verification metadata has been exercised by CI on Windows and Linux for
   the CI task set. The Android CI job now also builds the unsigned release APK
   and AAB on Linux, which resolves and verifies the lint and release toolchains.
   A signed release build still has to run with the same metadata.
 - The SBOM is not attested with an in-toto or SLSA provenance statement.
-- The notice bundle is generated best-effort. Some build-only archives contain
-  no licence file; the generator reports the count, and a public release still
-  needs a reviewed bundle with no unexplained component.
+- The notice bundle is generated best-effort. Some archives contain no licence
+  file; the generator reports the counts. The 2026-12-09 bundle is reviewed and
+  its exceptions are classified in [SBOM_REVIEW.md](SBOM_REVIEW.md). A signed
+  release must reproduce the bundle and keep those counts visible.
 - Locking and checksums make builds **verifiable in inputs**. They do not make
   jpackage or native output bit-identical.
 - No release using these controls has been published.
