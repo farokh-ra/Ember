@@ -29,6 +29,13 @@ private const val INITIAL_WINDOW_HEIGHT_DP = 720
 private const val MINIMUM_WINDOW_WIDTH = 720
 private const val MINIMUM_WINDOW_HEIGHT = 560
 
+/**
+ * Upper bound on the close-path core shutdown. The native stop path waits for
+ * downloads and the network driver, so it is bounded here instead of letting
+ * the window close depend on it.
+ */
+private const val CORE_SHUTDOWN_WAIT_MS = 2_000L
+
 fun main() =
     application {
         val themeStore = remember { PreferencesThemeStore() }
@@ -70,7 +77,10 @@ fun main() =
         val importPicker = remember { DesktopImportPicker() }
 
         Window(
-            onCloseRequest = ::exitApplication,
+            // Windows can hang inside the AWT toolkit shutdown hook, leaving
+            // Ember.exe alive with no window after the user closes it. The
+            // handler below halts the JVM after a bounded core shutdown.
+            onCloseRequest = { closeEmber(coreHost) },
             title = "Ember",
             state =
                 rememberWindowState(
@@ -97,6 +107,22 @@ fun main() =
             NexusApp(controller = controller, importPicker = importPicker)
         }
     }
+
+/**
+ * Closes the window deterministically. Windows can hang inside the AWT toolkit
+ * shutdown hook (observed on Windows 10: the window closes, `WToolkit.shutdown`
+ * never returns, and Ember.exe stays alive). Stop the core on a worker with a
+ * bounded wait, then halt the JVM without running that hook. The core's own
+ * stop path checkpoints the database, so the bounded wait keeps normal exits
+ * clean; SQLite recovery covers the case where it overruns.
+ */
+private fun closeEmber(coreHost: CoreHost) {
+    val cleanup = Thread { coreHost.close() }
+    cleanup.isDaemon = true
+    cleanup.start()
+    cleanup.join(CORE_SHUTDOWN_WAIT_MS)
+    Runtime.getRuntime().halt(0)
+}
 
 /** Builds the shell controller with the real core status and gateways. */
 private fun desktopController(
