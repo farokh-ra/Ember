@@ -1,9 +1,8 @@
 # Launch Readiness Tracker
 
 **Status:** Public launch not approved. The L4 SBOM and notice review for the
-Kotlin 2.5.0 graph is complete and approved with notes, pending owner acceptance;
-the rest need signing material, prepared hardware, external participants, or
-owner decisions
+Kotlin 2.5.0 graph is complete and was accepted on 2026-12-09; the rest need
+signing material, prepared hardware, external participants, or owner decisions
 **Applies to:** Ember `0.1.x`
 **Last updated:** 2026-12-09
 
@@ -22,7 +21,7 @@ No roadmap stage remains. Every remaining item is launch readiness.
 | L1 | Production release signing | Open | Project owner | Android keystore and Windows Authenticode certificate; `verify-release.ps1 -RequireSigned` passes on real artifacts |
 | L2 | Android runtime evidence | Open | Device tester | Install on arm64 and x86_64; startup, import, publish, profile, provider search and cancellation, download; Doze, low-memory, battery, and poor-network runs recorded |
 | L3 | Windows 11 runtime evidence | Open | Windows 11 tester | MSI install, upgrade from the previous version, launch, uninstall; portable ZIP launch; startup and working-set numbers from a Windows 11 machine |
-| L4 | SBOM and notice review | Review complete — owner acceptance pending | Maintainer and owner | SBOM and notice bundle for the Kotlin 2.5.0 graph reviewed with no unexplained component; sign-off recorded in [SBOM_REVIEW.md](SBOM_REVIEW.md) and accepted by the owner when the review pull request is merged |
+| L4 | SBOM and notice review | Complete — accepted 2026-12-09 | Maintainer and owner | SBOM and notice bundle for the Kotlin 2.5.0 graph reviewed with no unexplained component; sign-off recorded in [SBOM_REVIEW.md](SBOM_REVIEW.md) and accepted by the owner in PR #53 (merged as `da3eea0`) |
 | L5 | Independent interoperability | Open | External implementer or operator | At least one independent client or operator result, or an explicitly scoped limited preview without an interoperability claim |
 | L6 | Public infrastructure directory | Open | Owner and operators | A directory of independent operators with contact and policy information |
 | L7 | Closed alpha or beta | Open | Maintainer and testers | Recorded runs on real devices and networks, with failures and fixes |
@@ -50,8 +49,8 @@ repository side of L9.
 **Status:** complete for the Kotlin 2.5.0 graph. CI run `47872330348`
 (`a2cae6d`) produced a 1,118-component artifact with the expected counts, and the
 locally generated notice bundle was reviewed. The sign-off is in
-[SBOM_REVIEW.md](SBOM_REVIEW.md); owner acceptance is recorded by merging the
-review pull request.
+[SBOM_REVIEW.md](SBOM_REVIEW.md); the owner accepted it in PR #53, merged as
+`da3eea0` on 2026-12-09.
 
 ### 3.1 2026-12-07 review (superseded)
 

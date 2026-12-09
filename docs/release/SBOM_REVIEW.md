@@ -1,8 +1,8 @@
 # SBOM and Third-Party Notice Review (L4)
 
-**Status:** Reviewed on 2026-12-09 against the Kotlin 2.5.0 graph; approved with
-notes, with owner acceptance recorded by merging the review pull request. The
-sign-off record is in section 5.
+**Status:** Reviewed on 2026-12-09 against the Kotlin 2.5.0 graph and approved
+with notes. The owner accepted the result in PR #53, merged as `da3eea0` on
+2026-12-09. The sign-off record is in section 5.
 **Applies to:** Ember `0.1.x` release candidates
 **Last updated:** 2026-12-09
 **Gate item:** L4 in [LAUNCH_READINESS.md](LAUNCH_READINESS.md)
@@ -194,7 +194,7 @@ notice bundle are reviewed and the owner accepts the result.
 
 | Date | Reviewer | Artifact | Source | SHA-256 | Decision | Notes |
 |---|---|---|---|---|---|---|
-| 2026-12-09 | OpenCode (AI-assisted automated review) | `ember-0.1.0.cdx.json` (748,912 bytes) and the locally generated notice bundle | CI run [`47872330348`](https://github.com/farokh-ra/Ember/actions/runs/47872330348), commit `a2cae6d`; bundle generated from the committed locks | `661d7c2e65a6799c7db91e06b8303ceabbdf593a1f4477561ad79d07f63e2947` | approved with notes | SBOM and notice bundle reviewed; 394 build-only Maven gaps, 65 Apache-2.0 runtime gaps, and 46 Rust gaps accepted with reasons in 5.1. Owner acceptance is recorded by merging the review pull request. |
+| 2026-12-09 | OpenCode (AI-assisted automated review) | `ember-0.1.0.cdx.json` (748,912 bytes) and the locally generated notice bundle | CI run [`47872330348`](https://github.com/farokh-ra/Ember/actions/runs/47872330348), commit `a2cae6d`; bundle generated from the committed locks | `661d7c2e65a6799c7db91e06b8303ceabbdf593a1f4477561ad79d07f63e2947` | approved with notes | SBOM and notice bundle reviewed; 394 build-only Maven gaps, 65 Apache-2.0 runtime gaps, and 46 Rust gaps accepted with reasons in 5.1. Owner acceptance recorded by merging PR #53 (`da3eea0`) on 2026-12-09. |
 
 Allowed decisions: approved, approved with notes, rejected. A rejection names
 the unexplained component and the evidence required to clear it. The reviewer
@@ -235,7 +235,7 @@ that changes the lock data is a new review.
 | Date | Result |
 |---|---|
 | 2026-12-07 | CI run `47707111205`, artifact `ember-0.1.0.cdx.json`, 763,840 bytes, 1,166 components (382 Cargo, 784 Maven). Structure and duplicate checks passed; finding F1 (Maven licence coverage) was closed by the committed licence map. Superseded by `358819c`, which changed the Maven graph to 736 components. |
-| 2026-12-09 | CI run `47872330348`, artifact `ember-0.1.0.cdx.json`, 748,912 bytes, SHA-256 `661d7c2e65a6799c7db91e06b8303ceabbdf593a1f4477561ad79d07f63e2947`, 1,118 components (382 Cargo, 736 Maven, 3 unlicensed parent POMs). Structure, duplicate, licence-coverage, traceability, runtime spot-check, and notice-bundle checks passed; approved with notes. The notice bundle contains 316 unique texts and records 46 Rust and 459 Maven components without a stored text; all exceptions are classified in 5.1. |
+| 2026-12-09 | CI run `47872330348`, artifact `ember-0.1.0.cdx.json`, 748,912 bytes, SHA-256 `661d7c2e65a6799c7db91e06b8303ceabbdf593a1f4477561ad79d07f63e2947`, 1,118 components (382 Cargo, 736 Maven, 3 unlicensed parent POMs). Structure, duplicate, licence-coverage, traceability, runtime spot-check, and notice-bundle checks passed; approved with notes. The notice bundle contains 316 unique texts and records 46 Rust and 459 Maven components without a stored text; all exceptions are classified in 5.1. The owner accepted the result in PR #53, merged as `da3eea0` on 2026-12-09. |
 
 ## 7. Non-claims
 
