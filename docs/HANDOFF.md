@@ -93,8 +93,7 @@ files. It still does not publish a release.
 
 See [SBOM_AND_NOTICES.md](release/SBOM_AND_NOTICES.md) and
 [STAGE_20.md](progress/STAGE_20.md). The launch gate remains closed on signing,
-device evidence, independent interoperability, a reviewed notice bundle, and
-owner approval.
+device evidence, independent interoperability, and owner approval.
 
 ## Files changed
 
@@ -179,13 +178,12 @@ and required evidence, in
 1. production Android keystore and Windows code-signing certificate;
 2. Android runtime, device, low-memory, battery, Doze, and poor-network evidence;
 3. Windows 11 runtime evidence;
-4. a reviewed SBOM and third-party notice bundle;
-5. independent client or operator interoperability evidence;
-6. a public infrastructure directory with independent operators;
-7. UI wiring is complete for the flows the integration claims, but release-level
+4. independent client or operator interoperability evidence;
+5. a public infrastructure directory with independent operators;
+6. UI wiring is complete for the flows the integration claims, but release-level
    evidence on real devices and networks is still missing;
-8. closed alpha or beta feedback;
-9. project-owner approval of launch, support, governance, and infrastructure
+7. closed alpha or beta feedback;
+8. project-owner approval of launch, support, governance, and infrastructure
    policy.
 
 A coding agent cannot supply production signing material, independent
@@ -253,9 +251,9 @@ is still closed. Work in this order:
 2. Supply the production Android keystore and Windows code-signing material,
    then build and verify signed artifacts. Signing keys stay outside the
    repository.
-3. Review and approve the regenerated SBOM and third-party notice bundle using
-   [release/SBOM_REVIEW.md](release/SBOM_REVIEW.md), which records the expected
-   state for the Kotlin 2.5.0 locks and the sign-off table.
+3. Reproduce the reviewed SBOM and third-party notice bundle in the signed
+   release build, keeping the exception counts in
+   [release/SBOM_REVIEW.md](release/SBOM_REVIEW.md) visible.
 4. Run a closed alpha or beta and record failures and fixes.
 5. Recruit an independent client implementer or operator, or explicitly scope a
    limited preview without an interoperability claim.

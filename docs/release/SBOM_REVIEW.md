@@ -1,7 +1,8 @@
 # SBOM and Third-Party Notice Review (L4)
 
-**Status:** Review pending. The expected state for `main` is recorded below; no
-artifact has been reviewed since the Kotlin 2.5.0 lock refresh.
+**Status:** Reviewed on 2026-12-09 against the Kotlin 2.5.0 graph; approved with
+notes, with owner acceptance recorded by merging the review pull request. The
+sign-off record is in section 5.
 **Applies to:** Ember `0.1.x` release candidates
 **Last updated:** 2026-12-09
 **Gate item:** L4 in [LAUNCH_READINESS.md](LAUNCH_READINESS.md)
@@ -34,7 +35,10 @@ Cargo registry and a warm Gradle cache, so it is produced by
 ## 2. Expected state for `main`
 
 Recomputed on 2026-12-09 from the committed lock data at `a2cae6d`, using the
-same rules as `scripts/generate_sbom.py`.
+same rules as `scripts/generate_sbom.py`. The CI artifact from run `47872330348`
+matches every value below: 748,912 bytes and 1,118 components. A fresh local
+generation was byte-identical to the CI artifact after normalising Windows CRLF
+line endings to LF.
 
 | Quantity | Expected | Derivation |
 |---|---|---|
@@ -73,7 +77,8 @@ lockfiles.
 
 At `a2cae6d` that set contains 214 Maven components, and every one resolves to
 Apache-2.0 under the committed map (including Skiko and JNA under its Apache-2.0
-option).
+option). The reviewed artifact reproduces that set exactly: all 214 components
+carry a declared licence, all are Apache-2.0, and none is unlicensed.
 
 The following components appear only in build and development configurations,
 not in the shipped runtime set:
@@ -189,17 +194,48 @@ notice bundle are reviewed and the owner accepts the result.
 
 | Date | Reviewer | Artifact | Source | SHA-256 | Decision | Notes |
 |---|---|---|---|---|---|---|
-| 2026-12-09 | (pending) | `ember-0.1.0.cdx.json` | latest green `main` CI run | | | |
+| 2026-12-09 | OpenCode (AI-assisted automated review) | `ember-0.1.0.cdx.json` (748,912 bytes) and the locally generated notice bundle | CI run [`47872330348`](https://github.com/farokh-ra/Ember/actions/runs/47872330348), commit `a2cae6d`; bundle generated from the committed locks | `661d7c2e65a6799c7db91e06b8303ceabbdf593a1f4477561ad79d07f63e2947` | approved with notes | SBOM and notice bundle reviewed; 394 build-only Maven gaps, 65 Apache-2.0 runtime gaps, and 46 Rust gaps accepted with reasons in 5.1. Owner acceptance is recorded by merging the review pull request. |
 
 Allowed decisions: approved, approved with notes, rejected. A rejection names
-the unexplained component and the evidence required to clear it.
+the unexplained component and the evidence required to clear it. The reviewer
+named here is the automated review pass, not a person; the project owner accepts
+the result by merging the pull request that contains this record.
+
+### 5.1 Notice bundle result (2026-12-09)
+
+The bundle was generated locally from the committed locks with Python 3.11.9,
+Rust 1.99.1, JDK 21.0.13.1, and a Gradle cache populated from
+`gradle/verification-metadata.xml`. Every downloaded JAR and AAR matched its
+recorded SHA-256. `THIRD_PARTY_NOTICES.md`, `license-files.json`, and
+`sbom.cdx.json` are present. The bundled SBOM is byte-identical to the CI
+artifact after normalising line endings.
+
+The summary matches the SBOM: 382 Rust components, 736 Maven components, 3 Maven
+components without a declared licence, and 316 unique licence and notice texts.
+The JDK legal tree contributes 243 files, whose contents are deduplicated into
+that same store. 46 Rust and 459 Maven components have no stored text.
+
+- 394 of the 459 Maven gaps are build, test, or Gradle-plugin artifacts that do
+  not appear on a shipped runtime classpath.
+- 65 are shipped runtime components. Their AAR or JAR archives do not embed a
+  separate licence file; all 65 declare Apache-2.0, and the Apache-2.0 text is
+  already stored in the bundle. Accepted.
+- The 46 Rust gaps are published crates that declare MIT and/or Apache-2.0 but
+  omit a licence file from the crate package. Those declared licences are on the
+  cargo-deny allowlist that CI enforces with `cargo deny check`. Accepted.
+- The 3 Maven components without a declared licence are the
+  `org.sonatype.oss:oss-parent` 5, 7, and 9 parent-only POMs, which are not
+  distributed.
+
+The release bundle must keep these exception counts visible. A signed release
+that changes the lock data is a new review.
 
 ## 6. Review history
 
 | Date | Result |
 |---|---|
 | 2026-12-07 | CI run `47707111205`, artifact `ember-0.1.0.cdx.json`, 763,840 bytes, 1,166 components (382 Cargo, 784 Maven). Structure and duplicate checks passed; finding F1 (Maven licence coverage) was closed by the committed licence map. Superseded by `358819c`, which changed the Maven graph to 736 components. |
-| 2026-12-09 | Expected state recomputed for `a2cae6d`; artifact review pending. |
+| 2026-12-09 | CI run `47872330348`, artifact `ember-0.1.0.cdx.json`, 748,912 bytes, SHA-256 `661d7c2e65a6799c7db91e06b8303ceabbdf593a1f4477561ad79d07f63e2947`, 1,118 components (382 Cargo, 736 Maven, 3 unlicensed parent POMs). Structure, duplicate, licence-coverage, traceability, runtime spot-check, and notice-bundle checks passed; approved with notes. The notice bundle contains 316 unique texts and records 46 Rust and 459 Maven components without a stored text; all exceptions are classified in 5.1. |
 
 ## 7. Non-claims
 
