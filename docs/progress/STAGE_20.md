@@ -153,18 +153,19 @@ satisfied:
 2. Android runtime, device, low-memory, battery, Doze, and poor-network
    evidence.
 3. Windows 11 runtime evidence.
-4. A reviewed SBOM and third-party notice bundle. CI now resolves the unsigned
-   Linux Android release variants, so the committed verification metadata covers
-   the lint and release toolchains.
-5. An independent client or operator interoperability result.
-6. A public infrastructure directory with independent operators.
-7. UI wiring from the Kotlin screens to the Rust core for the flows a release
+4. An independent client or operator interoperability result.
+5. A public infrastructure directory with independent operators.
+6. UI wiring from the Kotlin screens to the Rust core for the flows a release
    would claim.
-8. Closed alpha or beta feedback with real users.
-9. Owner approval of the launch, support policy, and public infrastructure plan.
+7. Closed alpha or beta feedback with real users.
+8. Owner approval of the launch, support policy, and public infrastructure plan.
 
 Stage 20 cannot close these gaps from a repository. It records them honestly
-instead of presenting documentation as launch evidence.
+instead of presenting documentation as launch evidence. The SBOM and
+third-party notice review for the Kotlin 2.5.0 graph was completed on
+2026-12-09 and is recorded in [SBOM_REVIEW.md](../release/SBOM_REVIEW.md); owner
+acceptance is recorded by merging the review pull request, and a signed release
+must reproduce the reviewed bundle and keep its exception counts visible.
 
 ## 7. Decisions
 
@@ -209,8 +210,8 @@ repository-side supply-chain gap without publishing anything:
 | Release script | Emits and verifies the SBOM and notice bundle; records supply-chain flags in the manifest. |
 
 This is still not a release. Production signing, device evidence, independent
-interoperability, a reviewed notice bundle, Linux Android release-variant
-verification, and owner approval remain open. See
+interoperability, Linux Android release-variant verification, and owner approval
+remain open. See
 [KNOWN_LIMITATIONS.md](../release/KNOWN_LIMITATIONS.md) and
 [SBOM_AND_NOTICES.md](../release/SBOM_AND_NOTICES.md).
 
@@ -221,7 +222,8 @@ readiness, not a new stage:
 
 1. Obtain production signing material and collect Android and Windows 11
    evidence.
-2. Review the generated SBOM and notice bundle, and add provenance attestation.
+2. Reproduce the reviewed SBOM and notice bundle in the signed release build,
+   and add provenance attestation.
 3. Run a closed alpha or beta and record failures.
 4. Recruit an independent client implementer or operator for interoperability
    testing, or explicitly scope a limited preview without that claim.
