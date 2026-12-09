@@ -15,6 +15,7 @@ Ember 0.1.0.
 | [LAUNCH_READINESS.md](LAUNCH_READINESS.md) | Single source of truth for the launch gate: items, owners, evidence, and the SBOM review status. |
 | [POST_LAUNCH_MAINTENANCE.md](POST_LAUNCH_MAINTENANCE.md) | Channels, cadence, security response, rollback, and post-launch review. |
 | [SBOM_AND_NOTICES.md](SBOM_AND_NOTICES.md) | Gradle locks, verification metadata, CycloneDX SBOM, and third-party notice bundle. |
+| [SBOM_REVIEW.md](SBOM_REVIEW.md) | Launch gate L4: expected SBOM state, review procedure, and sign-off record. |
 
 ## Scripts
 
