@@ -71,8 +71,8 @@ function Copy-NativeArtifact {
 function Get-NativeSymbols {
     param([Parameter(Mandatory = $true)][string]$Path)
 
-    # Prefer the NDK's llvm-nm: it reads both PE and ELF and is present on every
-    # release runner even when MinGW is not installed. Fall back to PATH tools.
+    # Prefer the NDK's llvm-nm: it reads ELF and is present wherever the NDK
+    # is. Fall back to PATH tools.
     $candidates = @()
     if (-not [string]::IsNullOrWhiteSpace($env:ANDROID_NDK_HOME)) {
         $candidates += Join-Path $env:ANDROID_NDK_HOME "toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-nm.exe"
@@ -93,6 +93,98 @@ function Get-NativeSymbols {
         throw "Symbol inspection failed for $Path with exit code $LASTEXITCODE."
     }
     return $output | ForEach-Object { "$_" }
+}
+
+function Get-PeExportNames {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    # llvm-nm reads the COFF symbol table, which the MSVC linker omits from
+    # optimized DLLs, so a release build can look empty even though its export
+    # directory is correct. Read the PE export table directly instead; this
+    # needs no external tool and works on every Windows runner.
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 0x40) {
+        throw "Not a PE file: $Path"
+    }
+
+    $readU16 = { param([int]$Offset) [BitConverter]::ToUInt16($bytes, $Offset) }
+    $readU32 = { param([int]$Offset) [BitConverter]::ToUInt32($bytes, $Offset) }
+
+    $peOffset = & $readU32 0x3C
+    if ((& $readU32 $peOffset) -ne 0x00004550) {
+        throw "Not a PE file: $Path"
+    }
+
+    $coff = $peOffset + 4
+    $sectionCount = & $readU16 ($coff + 2)
+    $optionalSize = & $readU16 ($coff + 16)
+    $optional = $coff + 20
+    $magic = & $readU16 $optional
+    if ($magic -eq 0x20B) {
+        $dataDirectory = $optional + 112
+    } elseif ($magic -eq 0x10B) {
+        $dataDirectory = $optional + 96
+    } else {
+        throw "Unknown PE optional-header magic 0x$('{0:X4}' -f $magic): $Path"
+    }
+
+    $exportRva = & $readU32 $dataDirectory
+    $exportSize = & $readU32 ($dataDirectory + 4)
+    if ($exportRva -eq 0 -or $exportSize -eq 0) {
+        return @()
+    }
+
+    $sections = @()
+    for ($index = 0; $index -lt $sectionCount; $index++) {
+        $header = $optional + $optionalSize + ($index * 40)
+        $sections += [pscustomobject]@{
+            VirtualSize      = & $readU32 ($header + 8)
+            VirtualAddress   = & $readU32 ($header + 12)
+            SizeOfRawData    = & $readU32 ($header + 16)
+            PointerToRawData = & $readU32 ($header + 20)
+        }
+    }
+
+    $toOffset = {
+        param([uint32]$Rva)
+        foreach ($section in $sections) {
+            $span = [Math]::Max($section.VirtualSize, $section.SizeOfRawData)
+            if ($Rva -ge $section.VirtualAddress -and $Rva -lt ($section.VirtualAddress + $span)) {
+                return [int]($Rva - $section.VirtualAddress + $section.PointerToRawData)
+            }
+        }
+        return -1
+    }
+
+    $exportOffset = & $toOffset $exportRva
+    if ($exportOffset -lt 0) {
+        throw "Export directory is not mapped by any section: $Path"
+    }
+
+    $nameCount = & $readU32 ($exportOffset + 24)
+    $nameTableRva = & $readU32 ($exportOffset + 32)
+    $nameTableOffset = & $toOffset $nameTableRva
+    if ($nameCount -eq 0) {
+        return @()
+    }
+    if ($nameTableOffset -lt 0) {
+        throw "Export name table is not mapped by any section: $Path"
+    }
+
+    $names = New-Object System.Collections.Generic.List[string]
+    for ($index = 0; $index -lt $nameCount; $index++) {
+        $nameRva = & $readU32 ($nameTableOffset + ($index * 4))
+        $nameOffset = & $toOffset $nameRva
+        if ($nameOffset -lt 0) {
+            continue
+        }
+        $end = $nameOffset
+        while ($end -lt $bytes.Length -and $bytes[$end] -ne 0) {
+            $end++
+        }
+        $names.Add([Text.Encoding]::ASCII.GetString($bytes, $nameOffset, $end - $nameOffset))
+    }
+    return $names
 }
 
 Push-Location $RepoRoot
@@ -145,7 +237,7 @@ try {
             Write-Warning "gendef/dlltool not found; skipped the renamed import library."
         }
 
-        $symbols = Get-NativeSymbols -Path (Join-Path $windowsOut "nexus_core.dll")
+        $symbols = Get-PeExportNames -Path (Join-Path $windowsOut "nexus_core.dll")
         $required = @(
             "nexus_core_abi_version",
             "nexus_core_version",
@@ -167,16 +259,11 @@ try {
             "Java_io_nexus_core_client_NexusNative_nativeAbiVersion",
             "JNI_OnLoad"
         )
-        if ($null -eq $symbols) {
-            Write-Warning "Skipped Windows exported-symbol verification because no nm tool is available."
-        } else {
-            foreach ($name in $required) {
-                if (-not ($symbols | Select-String -SimpleMatch $name -Quiet)) {
-                    throw "Missing exported symbol: $name"
-                }
-            }
-            Write-Host "  Exported symbols verified: $($required.Count) required entries present."
+        $missing = @($required | Where-Object { $symbols -notcontains $_ })
+        if ($missing.Count -gt 0) {
+            throw "Missing exported symbol(s): $($missing -join ', ')"
         }
+        Write-Host "  Exported symbols verified: $($required.Count) required entries present."
 
         if (-not $SkipHarness -and $hasGcc -and $hasGnuLinkTools) {
             Write-Host "== Native: C harness =="
