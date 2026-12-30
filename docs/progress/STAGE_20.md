@@ -253,10 +253,13 @@ The stage text above is the record at the end of Stage 20. Since then:
   beta testers. That decision is recorded in
   [PREVIEW_SCOPE.md](../release/PREVIEW_SCOPE.md).
 - On 2026-12-30 the no-demo `0.1.0` build was published from `v0.1.0` under that
-  scope. The demo catalog, preview controls, sample data, and placeholder
-  settings were removed, leaving every screen core-driven or honestly
-  unavailable. The tag-triggered release workflow builds and signs the artifact
-  set with the preview keys.
+  scope in Release run
+  [`52737482513`](https://github.com/farokh-ra/Ember/actions/runs/52737482513)
+  ([release](https://github.com/farokh-ra/Ember/releases/tag/v0.1.0)). The demo
+  catalog, preview controls, sample data, and placeholder settings were removed,
+  leaving every screen core-driven or honestly unavailable. The tag-triggered
+  release workflow builds and signs the artifact set with the preview keys; the
+  published artifacts passed `verify-release.ps1 -RequireSigned`.
 
 The public launch gate is still closed on a CA-issued Windows certificate,
 Android and Windows 11 runtime evidence, real-user feedback, and

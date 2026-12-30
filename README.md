@@ -33,9 +33,10 @@
 > viewable, but public visibility grants no right to copy, modify, distribute,
 > or reuse the source. See [LICENSE.md](LICENSE.md).
 >
-> **Ember 0.1.0 is published as a labelled public preview.** Users of this
-> release are the beta testers. The Windows artifacts are signed with a
-> self-signed preview certificate, Android runtime evidence and Windows 11
+> **Ember 0.1.0 is published as a labelled public preview** on the
+> [GitHub release page](https://github.com/farokh-ra/Ember/releases/tag/v0.1.0).
+> Users of this release are the beta testers. The Windows artifacts are signed
+> with a self-signed preview certificate, Android runtime evidence and Windows 11
 > evidence are still missing, and no interoperability or operator directory is
 > claimed. The approved scope is in
 > [Preview Scope](docs/release/PREVIEW_SCOPE.md); the remaining gaps are in

@@ -160,7 +160,23 @@ stopped reproducing after the fix.
 
 ## 5. `0.1.0` release record
 
-Filled in after the published artifacts were verified; see section 5.1.
+- Published on 2026-12-30 from tag `v0.1.0` at commit `a95243d` by Release
+  workflow run [`52737482513`](https://github.com/farokh-ra/Ember/actions/runs/52737482513).
+- Release page: <https://github.com/farokh-ra/Ember/releases/tag/v0.1.0>.
+- Published assets: `Ember-0.1.0-android.apk`, `Ember-0.1.0-android.aab`,
+  `Ember-0.1.0-windows.msi`, `Ember-0.1.0-windows-portable.zip`,
+  `Ember-0.1.0-sbom.cdx.json`, `Ember-0.1.0-third-party-notices.zip`,
+  `SHA256SUMS`, and `release-manifest.json`.
+- `scripts/verify-release.ps1 -RequireSigned` passed on the downloaded release
+  assets: the SBOM reports 1,118 components, APK and AAB signatures verify,
+  the MSI carries the preview signer, and the portable ZIP contains
+  `nexus_core.dll`, `Ember.exe`, and `THIRD_PARTY_NOTICES.md`.
+- The tag checkout is detached, and the first release run exposed a packaging
+  bug: `dev-env.ps1` reset `$ErrorActionPreference`, so the empty detached
+  branch name caused a non-terminating error before `release-manifest.json` was
+  written. `package-release.ps1` now keeps fail-closed error handling and
+  records the exact tag as the branch; the manifest for the published bytes was
+  attached to the release and verified. Future tag runs generate it in-step.
 
 ### 5.1 Signing state
 

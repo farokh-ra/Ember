@@ -226,6 +226,11 @@ The workflow fails closed when a signing secret is absent.
 All six secrets are configured. The first full signed run was `48331772308` on
 2026-12-09; it produced the `0.1.0` artifact set as workflow artifacts, and
 `verify-release.ps1 -RequireSigned` passed on the downloaded files. The tag
-triggered `v0.1.0` workflow rebuilds and publishes the preview from the release
-notes. The Windows signature is present but its chain is untrusted, which is the
+triggered run [`52737482513`](https://github.com/farokh-ra/Ember/actions/runs/52737482513),
+which rebuilt and published the preview at
+<https://github.com/farokh-ra/Ember/releases/tag/v0.1.0> from the release
+notes. Its detached-tag checkout initially hit a packaging bug that skipped
+`release-manifest.json`; `package-release.ps1` now fails closed and records the
+tag name, and the manifest for the published bytes was attached and re-verified.
+The Windows signature is present but its chain is untrusted, which is the
 preview-signing limit described in section 4.
