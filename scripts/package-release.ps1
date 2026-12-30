@@ -33,10 +33,12 @@ param(
     [string]$TimestampUrl = $env:EMBER_TIMESTAMP_URL
 )
 
-$ErrorActionPreference = "Stop"
-
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 . (Join-Path $PSScriptRoot "dev-env.ps1") -Quiet
+
+# dev-env.ps1 is written for interactive use and sets Continue; keep release
+# packaging fail-closed so a null or failed command cannot publish partial output.
+$ErrorActionPreference = "Stop"
 
 function Invoke-NativeStep {
     param(
@@ -325,6 +327,14 @@ try {
 
     $commit = (& git rev-parse HEAD).Trim()
     $branch = (& git branch --show-current).Trim()
+    if ([string]::IsNullOrWhiteSpace($branch)) {
+        $exactTag = (& git describe --tags --exact-match 2>$null)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($exactTag)) {
+            $branch = "tag $($exactTag.Trim())"
+        } else {
+            $branch = "detached"
+        }
+    }
     $rustc = (& rustc --version).Trim()
     $cargo = (& cargo --version).Trim()
     $previousPreference = $ErrorActionPreference
