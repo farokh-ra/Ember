@@ -78,8 +78,6 @@ import io.nexus.core.api.SearchSort
 import io.nexus.core.api.SearchSource
 import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.NexusAppState
-import io.nexus.presentation.PreviewNetworkState
-import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.ThemeMode
 import io.nexus.presentation.navigation.AppDestination
 import io.nexus.ui.theme.InMemoryThemeStore
@@ -116,26 +114,17 @@ class NexusAppControllerTest {
     }
 
     @Test
-    fun onboardingStartsTheDemoOnExplore() {
-        val controller = NexusAppController(InMemoryThemeStore())
-
-        controller.startDemo("  Robin Chen  ")
-
-        assertEquals(AppDestination.Explore, controller.state.destination)
-        assertEquals("Robin Chen", controller.state.displayName)
-        assertTrue(controller.state.demoMode)
-        assertFalse(controller.state.canGoBack)
-    }
-
-    @Test
     fun navigationPushAndBackArePlatformFree() {
-        val controller = NexusAppController(InMemoryThemeStore())
-        controller.startDemo()
+        val controller =
+            NexusAppController(
+                InMemoryThemeStore(),
+                initialState = NexusAppState.initial(firstLaunch = false),
+            )
 
-        controller.navigateTo(AppDestination.FileDetails("nx-demo"))
+        controller.navigateTo(AppDestination.FileDetails("publication-1"))
         assertTrue(controller.state.canGoBack)
         assertEquals(
-            AppDestination.FileDetails("nx-demo"),
+            AppDestination.FileDetails("publication-1"),
             controller.state.destination,
         )
 
@@ -146,9 +135,12 @@ class NexusAppControllerTest {
 
     @Test
     fun selectingASectionResetsItsBackStack() {
-        val controller = NexusAppController(InMemoryThemeStore())
-        controller.startDemo()
-        controller.navigateTo(AppDestination.FileDetails("nx-demo"))
+        val controller =
+            NexusAppController(
+                InMemoryThemeStore(),
+                initialState = NexusAppState.initial(firstLaunch = false),
+            )
+        controller.navigateTo(AppDestination.FileDetails("publication-1"))
 
         controller.selectSection(AppDestination.Downloads)
 
@@ -158,23 +150,13 @@ class NexusAppControllerTest {
     }
 
     @Test
-    fun previewControlsArePrototypeOnlyState() {
-        val controller = NexusAppController(InMemoryThemeStore())
-
-        controller.setPreviewScenario(PreviewScenario.ERROR)
-        controller.setPreviewNetwork(PreviewNetworkState.OFFLINE)
-
-        assertEquals(PreviewScenario.ERROR, controller.state.previewScenario)
-        assertEquals(PreviewNetworkState.OFFLINE, controller.state.previewNetwork)
-    }
-
-    @Test
     fun snapshotTokensRestoreTheWholeControllerState() {
-        val controller = NexusAppController(InMemoryThemeStore(ThemeMode.DARK))
-        controller.startDemo("Robin Chen")
-        controller.navigateTo(AppDestination.FileDetails("nx-demo"))
-        controller.setPreviewScenario(PreviewScenario.OFFLINE)
-        controller.setPreviewNetwork(PreviewNetworkState.DEGRADED)
+        val controller =
+            NexusAppController(
+                InMemoryThemeStore(ThemeMode.DARK),
+                initialState = NexusAppState.initial(themeMode = ThemeMode.DARK, firstLaunch = false),
+            )
+        controller.navigateTo(AppDestination.FileDetails("publication-1"))
         controller.setThemeMode(ThemeMode.LIGHT)
 
         val restoredState = NexusAppState.fromPersistenceTokens(controller.snapshotTokens())
@@ -211,7 +193,7 @@ class NexusAppControllerTest {
     }
 
     @Test
-    fun identityCreationLandsOnExploreWithoutDemoMode() =
+    fun identityCreationLandsOnExplore() =
         runBlocking {
             val controller =
                 NexusAppController(InMemoryThemeStore(), identityGateway = FakeIdentityGateway())
@@ -221,7 +203,6 @@ class NexusAppControllerTest {
             assertTrue(result is IdentityCreationResult.Created)
             assertEquals(AppDestination.Explore, controller.state.destination)
             assertEquals("Ada Lovelace", controller.state.displayName)
-            assertFalse(controller.state.demoMode)
             assertTrue(controller.identityStatus.value.isReady)
         }
 
@@ -285,7 +266,6 @@ class NexusAppControllerTest {
         controller.syncIdentityDestination()
 
         assertEquals(AppDestination.Explore, controller.state.destination)
-        assertFalse(controller.state.demoMode)
     }
 
     @Test

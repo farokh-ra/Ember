@@ -7,31 +7,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import io.nexus.ui.icons.NexusIcons
-import io.nexus.ui.resources.LocalNexusStrings
 import io.nexus.ui.theme.NexusBreakpoints
 import io.nexus.ui.theme.NexusSizes
 import io.nexus.ui.theme.NexusSpacing
 
 /**
- * Standard screen layout: a fixed header, optional preview controls, and a
- * scrollable content area constrained to a readable width on desktop.
+ * Standard screen layout: a fixed header and a scrollable content area
+ * constrained to a readable width on desktop.
  */
 @Composable
 public fun NexusScreen(
@@ -40,7 +33,6 @@ public fun NexusScreen(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     headerActions: (@Composable RowScope.() -> Unit)? = null,
-    previewControls: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -61,11 +53,6 @@ public fun NexusScreen(
                     ),
                 actions = headerActions,
             )
-            if (previewControls != null) {
-                Box(modifier = Modifier.padding(horizontal = gutter)) {
-                    previewControls()
-                }
-            }
             Box(
                 modifier =
                     Modifier
@@ -138,51 +125,6 @@ public fun NexusScreenHeader(
                 horizontalArrangement = Arrangement.spacedBy(NexusSpacing.xs),
                 content = actions,
             )
-        }
-    }
-}
-
-/**
- * Persistent global banner. It cannot be dismissed because the prototype must
- * never imply that network features are active.
- */
-@Composable
-public fun NexusGlobalDemoBanner(modifier: Modifier = Modifier) {
-    val strings = LocalNexusStrings.current
-    val colors = nexusToneColors(StatusTone.CAUTION)
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val expanded = maxWidth >= NexusBreakpoints.expanded
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = colors.container,
-            contentColor = colors.content,
-        ) {
-            Row(
-                modifier =
-                    Modifier.padding(
-                        horizontal = if (expanded) NexusSpacing.xl else NexusSpacing.md,
-                        vertical = NexusSpacing.sm,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NexusSpacing.md),
-            ) {
-                Icon(
-                    imageVector = NexusIcons.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = strings.demoBannerShort,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                if (expanded) {
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = strings.demoBannerBody,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
         }
     }
 }

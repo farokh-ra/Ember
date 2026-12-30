@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 import io.nexus.ui.resources.LocalNexusStrings
 
 /**
- * Initial-based avatar used by the demo profile and uploader rows.
+ * Initial-based avatar used by profile and uploader rows.
  *
  * The avatar is decorative except for its semantic label, so screen readers do
  * not read the initials twice.

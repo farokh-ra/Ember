@@ -27,7 +27,6 @@ public object NexusSizes {
     public val maxReadingWidth: Dp = 760.dp
     public val sideRailWidth: Dp = 236.dp
     public val topBarMinHeight: Dp = 72.dp
-    public val demoBarMinHeight: Dp = 40.dp
     public val cardMinHeight: Dp = 72.dp
     public val statePanelMinHeight: Dp = 280.dp
 }

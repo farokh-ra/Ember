@@ -38,13 +38,11 @@ import io.nexus.ui.resources.NexusStrings
 import io.nexus.ui.theme.NexusBreakpoints
 import io.nexus.ui.theme.NexusSpacing
 
-/** Local settings plus clearly labelled placeholders for later stages. */
+/** Local settings, diagnostics, and clearly labelled unavailable features. */
 @Composable
 public fun SettingsScreen(
     themeMode: ThemeMode,
     onThemeChange: (ThemeMode) -> Unit,
-    onOpenWelcome: () -> Unit,
-    onOpenIdentity: () -> Unit,
     networkState: NetworkState? = null,
     bootstrapCount: Int = 0,
     relayCount: Int = 0,
@@ -77,8 +75,6 @@ public fun SettingsScreen(
                     ) {
                         AppearanceSection(themeMode = themeMode, onThemeChange = onThemeChange)
                         IdentitySettingsSection()
-                        StorageSection()
-                        BandwidthSection()
                     }
                     Column(
                         modifier = Modifier.widthIn(max = 440.dp),
@@ -88,26 +84,16 @@ public fun SettingsScreen(
                         LanguageSection()
                         DiagnosticsSection()
                         AboutSection()
-                        PreviewToolsSection(
-                            onOpenWelcome = onOpenWelcome,
-                            onOpenIdentity = onOpenIdentity,
-                        )
                     }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(NexusSpacing.lg)) {
                     AppearanceSection(themeMode = themeMode, onThemeChange = onThemeChange)
                     IdentitySettingsSection()
-                    StorageSection()
-                    BandwidthSection()
                     NetworkSettingsSection(networkState, bootstrapCount, relayCount, networkLoaded)
                     LanguageSection()
                     DiagnosticsSection()
                     AboutSection()
-                    PreviewToolsSection(
-                        onOpenWelcome = onOpenWelcome,
-                        onOpenIdentity = onOpenIdentity,
-                    )
                 }
             }
         }
@@ -166,42 +152,6 @@ private fun IdentitySettingsSection() {
             subtitle = strings.settingsBackupBody,
             icon = NexusIcons.Lock,
             enabled = false,
-        )
-    }
-}
-
-@Composable
-private fun StorageSection() {
-    val strings = LocalNexusStrings.current
-    SettingsCard(title = strings.settingsStorage) {
-        NexusKeyValue(
-            label = strings.settingsStorageTitle,
-            value = strings.settingsStorageValue,
-        )
-        Text(
-            text = strings.settingsStorageBody,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun BandwidthSection() {
-    val strings = LocalNexusStrings.current
-    SettingsCard(title = strings.settingsBandwidth) {
-        NexusKeyValue(
-            label = strings.settingsDownloadLimit,
-            value = strings.settingsDownloadLimitValue,
-        )
-        NexusKeyValue(
-            label = strings.settingsUploadLimit,
-            value = strings.settingsUploadLimitValue,
-        )
-        Text(
-            text = strings.settingsBandwidthBody,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -339,36 +289,6 @@ private fun AboutSection() {
         )
         Text(
             text = strings.settingsLicensesBody,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun PreviewToolsSection(
-    onOpenWelcome: () -> Unit,
-    onOpenIdentity: () -> Unit,
-) {
-    val strings = LocalNexusStrings.current
-    SettingsCard(title = strings.settingsPreviewTools) {
-        Text(
-            text = strings.settingsPreviewToolsBody,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        NexusActionRow(
-            title = strings.settingsPreviewWelcome,
-            icon = NexusIcons.Explore,
-            onClick = onOpenWelcome,
-        )
-        NexusActionRow(
-            title = strings.settingsPreviewIdentity,
-            icon = NexusIcons.User,
-            onClick = onOpenIdentity,
-        )
-        Text(
-            text = strings.settingsPreviewStates,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

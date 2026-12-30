@@ -9,7 +9,7 @@ private val BINARY_UNITS = listOf("KB", "MB", "GB", "TB")
 /**
  * Formats a byte count with a binary unit and at most one decimal place.
  *
- * The library lists real imported sizes, so this never shows a demo label.
+ * The library lists real imported sizes; this formats the verified byte count.
  */
 public fun formatByteSize(bytes: Long): String {
     if (bytes < BYTES_PER_KIB) {

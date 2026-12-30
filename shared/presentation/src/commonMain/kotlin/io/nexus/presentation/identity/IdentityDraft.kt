@@ -41,7 +41,7 @@ public data class IdentityDraft(
     public val bioError: BioError?
         get() = if (trimmedBio.length > MAX_BIO_LENGTH) BioError.TOO_LONG else null
 
-    /** True when the demo profile can be opened. No data is saved or published. */
+    /** True when the profile can be opened. No data is saved or published. */
     public val canContinue: Boolean
         get() = displayNameError == null && bioError == null
 

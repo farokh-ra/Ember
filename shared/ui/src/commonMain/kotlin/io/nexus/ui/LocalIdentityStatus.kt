@@ -6,7 +6,7 @@ import io.nexus.core.api.IdentityStatus
 /**
  * Identity status provided by the platform shell.
  *
- * Screens use this to distinguish a real local identity from demo content. It
+ * Screens use this to report the real local identity state. It
  * never implies that a profile was published or that a peer is reachable.
  */
 public val LocalIdentityStatus =

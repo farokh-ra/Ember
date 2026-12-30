@@ -59,7 +59,7 @@ import io.nexus.ui.theme.NexusSpacing
 /**
  * Search backed by the core's verified index.
  *
- * Search never shows sample records. The response starts with rows from records
+ * The response starts with rows from records
  * this device already verified; provider rows appear only when the core has a
  * connected peer, and the screen reports the coverage the core returned.
  */

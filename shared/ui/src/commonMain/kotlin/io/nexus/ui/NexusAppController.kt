@@ -58,8 +58,6 @@ import io.nexus.core.api.SearchRequest
 import io.nexus.core.api.SearchSort
 import io.nexus.core.api.UnpublishResult
 import io.nexus.presentation.NexusAppState
-import io.nexus.presentation.PreviewNetworkState
-import io.nexus.presentation.PreviewScenario
 import io.nexus.presentation.ThemeMode
 import io.nexus.presentation.navigation.AppDestination
 import io.nexus.ui.theme.ThemeStore
@@ -76,8 +74,8 @@ import kotlinx.coroutines.flow.emptyFlow
  * transitions delegate to the tested immutable [NexusAppState].
  *
  * [coreStatus] is supplied by the platform shell, which owns the native core
- * lifecycle. Screens that still render demo content read it only to report the
- * real core state; they never infer availability from demo data.
+ * lifecycle. Screens read it only to report the real core state; they never
+ * infer availability from cached data.
  */
 @Suppress("TooManyFunctions", "LongParameterList", "LargeClass")
 public class NexusAppController(
@@ -495,11 +493,6 @@ public class NexusAppController(
     /** Pops one screen when possible. */
     public fun back() {
         state = state.back()
-    }
-
-    /** Completes demo onboarding and opens Explore. */
-    public fun startDemo(displayName: String? = null) {
-        state = state.completeDemoOnboarding(displayName)
     }
 
     /**
@@ -2005,11 +1998,10 @@ public class NexusAppController(
     /**
      * Advances a first-launch shell that already has a real identity.
      *
-     * The screen only moves once, when identity availability changes, so a
-     * user can still open Welcome from Settings later.
+     * The screen only moves once, when identity availability changes.
      */
     public fun syncIdentityDestination() {
-        if (!identityStatus.value.isReady || state.demoMode) {
+        if (!identityStatus.value.isReady) {
             return
         }
         if (state.destination == AppDestination.Welcome ||
@@ -2023,16 +2015,6 @@ public class NexusAppController(
     public fun setThemeMode(mode: ThemeMode) {
         state = state.setThemeMode(mode)
         themeStore.save(mode)
-    }
-
-    /** Changes the simulated content state. */
-    public fun setPreviewScenario(scenario: PreviewScenario) {
-        state = state.setPreviewScenario(scenario)
-    }
-
-    /** Changes the simulated global network state. */
-    public fun setPreviewNetwork(network: PreviewNetworkState) {
-        state = state.setPreviewNetwork(network)
     }
 
     /** Platform-saveable navigation and preference tokens. */

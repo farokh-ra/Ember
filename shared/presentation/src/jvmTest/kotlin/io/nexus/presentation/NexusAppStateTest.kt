@@ -1,6 +1,5 @@
 package io.nexus.presentation
 
-import io.nexus.presentation.demo.DemoCatalog
 import io.nexus.presentation.navigation.AppDestination
 import io.nexus.presentation.navigation.NavigationState
 import kotlin.test.Test
@@ -16,31 +15,36 @@ class NexusAppStateTest {
 
         assertEquals(AppDestination.Welcome, state.destination)
         assertEquals(ThemeMode.DARK, state.themeMode)
-        assertEquals(PreviewScenario.READY, state.previewScenario)
-        assertEquals(PreviewNetworkState.ONLINE, state.previewNetwork)
-        assertFalse(state.demoMode)
+        assertFalse(state.canGoBack)
         assertNull(state.displayName)
     }
 
     @Test
-    fun completingDemoOnboardingResetsToExplore() {
+    fun nonFirstLaunchStateStartsAtExploreWithoutIdentityName() {
+        val state = NexusAppState.initial(firstLaunch = false)
+
+        assertEquals(AppDestination.Explore, state.destination)
+        assertNull(state.displayName)
+    }
+
+    @Test
+    fun completingIdentityOnboardingResetsToExplore() {
         val state =
             NexusAppState
                 .initial()
                 .navigateTo(AppDestination.IdentitySetup)
-                .completeDemoOnboarding("  Sam Rivera  ")
+                .completeIdentityOnboarding("  Sam Rivera  ")
 
         assertEquals(AppDestination.Explore, state.destination)
         assertEquals(listOf(AppDestination.Explore), state.navigation.backStack)
-        assertTrue(state.demoMode)
         assertEquals("Sam Rivera", state.displayName)
     }
 
     @Test
-    fun defaultDemoProfileIsUsedWhenOnboardingIsSkipped() {
-        val state = NexusAppState.initial().completeDemoOnboarding()
+    fun blankIdentityNameIsNotStored() {
+        val state = NexusAppState.initial().completeIdentityOnboarding("   ")
 
-        assertEquals(DemoCatalog.profile.displayName, state.displayName)
+        assertNull(state.displayName)
     }
 
     @Test
@@ -48,7 +52,7 @@ class NexusAppStateTest {
         val explore =
             NexusAppState
                 .initial(firstLaunch = false)
-                .navigateTo(AppDestination.FileDetails("nx-demo"))
+                .navigateTo(AppDestination.FileDetails("publication-1"))
         val downloads = explore.selectSection(AppDestination.Downloads)
 
         assertEquals(AppDestination.Downloads, downloads.destination)
@@ -63,17 +67,13 @@ class NexusAppStateTest {
     }
 
     @Test
-    fun themeAndPreviewChangesAreRetained() {
+    fun themeChangesAreRetained() {
         val state =
             NexusAppState
                 .initial()
                 .setThemeMode(ThemeMode.LIGHT)
-                .setPreviewScenario(PreviewScenario.ERROR)
-                .setPreviewNetwork(PreviewNetworkState.DEGRADED)
 
         assertEquals(ThemeMode.LIGHT, state.themeMode)
-        assertEquals(PreviewScenario.ERROR, state.previewScenario)
-        assertEquals(PreviewNetworkState.DEGRADED, state.previewNetwork)
     }
 
     @Test
@@ -81,11 +81,9 @@ class NexusAppStateTest {
         val original =
             NexusAppState
                 .initial(themeMode = ThemeMode.DARK)
-                .completeDemoOnboarding("Demo Name")
+                .completeIdentityOnboarding("Ada Lovelace")
                 .navigateTo(AppDestination.Profile)
-                .navigateTo(AppDestination.FileDetails("nx-demo"))
-                .setPreviewScenario(PreviewScenario.OFFLINE)
-                .setPreviewNetwork(PreviewNetworkState.DEGRADED)
+                .navigateTo(AppDestination.FileDetails("publication-1"))
 
         val restored = NexusAppState.fromPersistenceTokens(original.toPersistenceTokens())
 
@@ -102,12 +100,17 @@ class NexusAppStateTest {
         assertNull(NexusAppState.fromPersistenceTokens(valid + "extra"))
         assertNull(
             NexusAppState.fromPersistenceTokens(
-                valid.toMutableList().also { it[2] = "NOT_A_STATE" },
+                valid.toMutableList().also { it[3] = "NOT_A_COUNT" },
             ),
         )
         assertNull(
             NexusAppState.fromPersistenceTokens(
-                valid.toMutableList().also { it[7] = "unknown-route" },
+                valid.toMutableList().also { it[4] = "unknown-route" },
+            ),
+        )
+        assertNull(
+            NexusAppState.fromPersistenceTokens(
+                listOf("nexus-app-state-v1", "SYSTEM", "READY", "ONLINE", "false", "", "1", "explore"),
             ),
         )
     }
@@ -127,18 +130,19 @@ class NexusAppStateTest {
             NexusAppState
                 .initial(firstLaunch = false)
                 .selectSection(AppDestination.Search)
-                .navigateTo(AppDestination.FileDetails("nx-demo"))
+                .navigateTo(AppDestination.FileDetails("publication-1"))
 
         val restored =
             NexusAppState.fromPersistenceTokens(state.toPersistenceTokens())
                 ?: error("state should restore")
 
-        assertEquals(AppDestination.FileDetails("nx-demo"), restored.destination)
+        assertEquals(AppDestination.FileDetails("publication-1"), restored.destination)
         assertEquals(
             NavigationState
                 .of(AppDestination.Search)
-                .push(AppDestination.FileDetails("nx-demo")),
+                .push(AppDestination.FileDetails("publication-1")),
             restored.navigation,
         )
+        assertTrue(restored.canGoBack)
     }
 }

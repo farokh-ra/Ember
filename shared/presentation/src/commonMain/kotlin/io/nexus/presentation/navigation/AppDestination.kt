@@ -1,7 +1,7 @@
 package io.nexus.presentation.navigation
 
 /**
- * Every destination in the Stage 04 navigation prototype.
+ * Every destination in the app navigation.
  *
  * Routes are stable tokens used for state restoration. They contain no display
  * text, so screens can render localized labels without changing navigation
@@ -26,7 +26,7 @@ public sealed interface AppDestination {
         override val route: String = "explore"
     }
 
-    /** Local and discovered metadata search prototype. */
+    /** Local and discovered metadata search. */
     public data object Search : AppDestination {
         override val route: String = "search"
     }
@@ -68,7 +68,7 @@ public sealed interface AppDestination {
         }
     }
 
-    /** Publish form prototype; publishing stays unavailable in Stage 04. */
+    /** Publish form backed by the local core. */
     public data object Publish : AppDestination {
         override val route: String = "publish"
     }
@@ -88,7 +88,7 @@ public sealed interface AppDestination {
         override val route: String = "library"
     }
 
-    /** Local settings and honest placeholders for later stages. */
+    /** Local settings, diagnostics, and unavailable features. */
     public data object Settings : AppDestination {
         override val route: String = "settings"
     }

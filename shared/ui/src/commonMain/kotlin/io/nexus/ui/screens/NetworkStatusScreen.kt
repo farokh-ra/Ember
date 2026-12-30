@@ -55,7 +55,7 @@ import io.nexus.ui.theme.NexusSpacing
 /**
  * Network state, peers, and entry points read from the core.
  *
- * The screen never shows a simulated state. The core owns the listeners and
+ * The core owns the listeners and
  * the peer table, so a fresh node usually reports `degraded` with no peer until
  * the operator adds a bootstrap entry or a peer dials in. Entry-point fields
  * stay editable while the core is running its networking layer.

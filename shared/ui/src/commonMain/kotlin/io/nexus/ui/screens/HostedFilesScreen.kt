@@ -93,7 +93,6 @@ public fun HostedFilesScreen(
                     body = strings.hostingUnavailableBody,
                     icon = NexusIcons.Hosted,
                     tone = StatusTone.CAUTION,
-                    showDemoNote = false,
                 )
             }
 
@@ -104,7 +103,6 @@ public fun HostedFilesScreen(
                     icon = NexusIcons.Hosted,
                     tone = StatusTone.INFO,
                     showProgress = true,
-                    showDemoNote = false,
                 )
             }
 
@@ -116,7 +114,6 @@ public fun HostedFilesScreen(
                     tone = StatusTone.NEGATIVE,
                     actionLabel = strings.hostingRetry,
                     onAction = onRetry,
-                    showDemoNote = false,
                 )
             }
 
@@ -143,7 +140,6 @@ public fun HostedFilesScreen(
                         body = strings.hostingEmptyBody,
                         icon = NexusIcons.Hosted,
                         tone = StatusTone.NEUTRAL,
-                        showDemoNote = false,
                     )
                 } else {
                     ReplicaSections(
@@ -172,7 +168,6 @@ public fun HostedFilesScreen(
             title = strings.hostingRemoveDialogTitle,
             body = strings.hostingRemoveDialogBody,
             confirmLabel = strings.hostingRemoveDialogConfirm,
-            demo = false,
             onConfirm = {
                 pendingRemove = null
                 onRemove(removing.replicaId)
@@ -187,7 +182,6 @@ public fun HostedFilesScreen(
             title = strings.hostingHostDialogTitle,
             body = strings.hostingHostDialogBody,
             confirmLabel = strings.hostingHostDialogConfirm,
-            demo = false,
             onConfirm = {
                 pendingHost = null
                 onHost(hostingCandidate.publicationId)

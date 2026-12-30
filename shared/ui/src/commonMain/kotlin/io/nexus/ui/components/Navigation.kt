@@ -61,7 +61,7 @@ private fun primaryNavItems(): List<NexusNavItem> {
  * Permanent side rail for desktop-width layouts.
  *
  * The rail exposes the same six primary sections as the phone bar, plus the
- * profile, network status, and a persistent demo marker.
+ * profile and network status actions.
  */
 @Composable
 public fun NexusSideRail(
@@ -88,7 +88,6 @@ public fun NexusSideRail(
                 modifier = Modifier.padding(horizontal = NexusSpacing.sm),
                 showTagline = true,
             )
-            NexusDemoBadge(modifier = Modifier.padding(horizontal = NexusSpacing.sm))
             Spacer(modifier = Modifier.height(NexusSpacing.sm))
             Column(
                 modifier = Modifier.selectableGroup(),

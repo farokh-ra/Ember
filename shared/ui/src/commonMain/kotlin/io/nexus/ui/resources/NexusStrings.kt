@@ -7,29 +7,18 @@ import androidx.compose.runtime.staticCompositionLocalOf
  *
  * Copy lives here rather than in screens so a resource-backed provider can be
  * added in the localisation stage without rewriting screen composables. Data
- * such as sample filenames and peer labels lives in the presentation demo
- * catalogue and is always shown with a visible demo label.
+ * shown in the app comes from the local core.
  */
 @Suppress("LargeClass")
 public interface NexusStrings {
     // Application and common actions.
     public val appName: String
     public val appTagline: String
-    public val previewLabel: String
-    public val demoBadge: String
-    public val demoBannerShort: String
-    public val demoBannerBody: String
-    public val demoContent: String
-    public val sampleRecord: String
-    public val sampleDownload: String
-    public val sampleReplica: String
     public val avatarDescription: (String) -> String
     public val openRecord: (String) -> String
-    public val demoNoOp: String
     public val notAvailable: String
     public val notAvailableYet: String
     public val retry: String
-    public val showDemoData: String
     public val back: String
     public val cancel: String
     public val close: String
@@ -40,17 +29,7 @@ public interface NexusStrings {
     public val learnMore: String
     public val selected: String
     public val status: String
-    public val previewState: String
-    public val previewStateHelp: String
-    public val previewReady: String
-    public val previewLoading: String
-    public val previewEmpty: String
-    public val previewOffline: String
-    public val previewError: String
-    public val previewNetworkLabel: String
-    public val previewNetworkHelp: String
     public val globalNetwork: String
-    public val demoNetwork: String
     public val profile: String
     public val settings: String
     public val networkStatus: String
@@ -77,29 +56,13 @@ public interface NexusStrings {
     // Shared content states.
     public val loadingTitle: String
     public val loadingBody: String
-    public val loadingAction: String
-    public val emptyTitle: String
     public val emptyBody: String
-    public val emptyAction: String
-    public val offlineTitle: String
-    public val offlineBody: String
-    public val offlineRetry: String
-    public val offlineViewCached: String
-    public val errorTitle: String
-    public val errorBody: String
-    public val errorRetry: String
-    public val errorLocalStoreTitle: String
-    public val errorLocalStoreBody: String
-    public val stateDemoNote: String
 
     // Welcome.
     public val welcomeEyebrow: String
     public val welcomeTitle: String
     public val welcomeBody: String
     public val welcomePrimary: String
-    public val welcomeSecondary: String
-    public val welcomeSampleNoticeTitle: String
-    public val welcomeSampleNoticeBody: String
     public val welcomeValueLocalTitle: String
     public val welcomeValueLocalBody: String
     public val welcomeValueHonestTitle: String
@@ -138,14 +101,13 @@ public interface NexusStrings {
     public val exploreSubtitle: String
     public val exploreCategories: String
     public val exploreCategoryCount: (String, Int) -> String
-    public val explorePublishPreview: String
+    public val explorePublishAction: String
     public val exploreAvailableSection: String
     public val exploreSeenSection: String
     public val exploreLocalSection: String
     public val exploreRecordSection: String
     public val exploreEmptyFilterTitle: String
     public val exploreEmptyFilterBody: String
-    public val exploreDemoNotice: String
     public val exploreLoadMore: String
     public val exploreStatusGuideTitle: String
     public val exploreLocalOnlyTitle: String
@@ -240,17 +202,13 @@ public interface NexusStrings {
     // Profile.
     public val profileTitle: String
     public val profileSubtitle: String
-    public val profileDemoBadge: String
     public val profilePublications: String
     public val profileHostedReplicas: String
     public val profileJoined: String
     public val profileKeyLabel: String
-    public val profileKeyNote: String
     public val profileUsernameNote: String
     public val profileEdit: String
-    public val profileEditUnavailable: String
     public val profileIdentityBackup: String
-    public val profileBackupUnavailable: String
     public val profileNetworkLink: String
     public val profileNoPublications: String
     public val profileSignedRecord: String
@@ -344,14 +302,12 @@ public interface NexusStrings {
     public val fileHostUnavailable: String
     public val fileHostExplain: String
     public val fileUnpublish: String
-    public val fileUnpublishDemo: String
+    public val fileUnpublishSubtitle: String
     public val fileAlreadyUnpublished: String
     public val fileUnpublishedWarning: String
     public val fileOwnedByYou: String
     public val fileOpenProfile: String
-    public val fileUploaderProfileUnavailable: String
     public val fileNotFoundTitle: String
-    public val fileNotFoundBody: String
     public val fileBackToExplore: String
     public val fileTags: String
     public val fileDescription: String
@@ -386,12 +342,8 @@ public interface NexusStrings {
     // Publish.
     public val publishTitle: String
     public val publishSubtitle: String
-    public val publishUnavailableTitle: String
-    public val publishUnavailableBody: String
-    public val publishDemoForm: String
     public val publishFileLabel: String
     public val publishFileValue: String
-    public val publishFileUnavailable: String
     public val publishNameLabel: String
     public val publishNamePlaceholder: String
     public val publishDescriptionLabel: String
@@ -409,14 +361,10 @@ public interface NexusStrings {
     public val publishServingBody: String
     public val publishSignatureNote: String
     public val publishAfterTitle: String
-    public val publishAfterDemo: String
     public val publishAfterContentId: String
     public val publishAfterSignature: String
     public val publishAfterServing: String
     public val publishAfterAvailability: String
-    public val publishAfterSignatureVerified: String
-    public val publishAfterServingOnline: String
-    public val publishAfterAvailabilityValue: String
     public val publishAfterNote: String
     public val publishPlannedTitle: String
     public val publishStepOne: String
@@ -503,7 +451,6 @@ public interface NexusStrings {
     // Downloads.
     public val downloadsTitle: String
     public val downloadsSubtitle: String
-    public val downloadsDemoNotice: String
     public val downloadsActiveSection: String
     public val downloadsCompletedSection: String
     public val downloadsStatusDownloading: String
@@ -516,18 +463,11 @@ public interface NexusStrings {
     public val downloadsNotVerified: String
     public val downloadsSpeedLabel: (String) -> String
     public val downloadsSourcePeerLabel: (String) -> String
-    public val downloadsPausedNote: String
     public val downloadsDelete: String
-    public val downloadsDeleteDialogTitle: String
-    public val downloadsDeleteDialogBody: String
-    public val downloadsDeleteDialogConfirm: String
-    public val downloadsDeletedDone: String
     public val downloadsEmptyTitle: String
     public val downloadsEmptyBody: String
-    public val downloadsRestore: String
     public val downloadsCompleteNote: String
     public val downloadsVerifyingNote: String
-    public val downloadsFailedNote: String
 
     // Real download rows, controls, and recovery copy.
     public val downloadsPausedSection: String
@@ -572,7 +512,6 @@ public interface NexusStrings {
     // Hosted files.
     public val hostedTitle: String
     public val hostedSubtitle: String
-    public val hostedDemoNotice: String
     public val hostedHowTitle: String
     public val hostedHowBody: String
     public val hostedStatusVerified: String
@@ -586,22 +525,10 @@ public interface NexusStrings {
     public val hostedNotServing: String
     public val hostedLastSeen: (String) -> String
     public val hostedYouHost: String
-    public val hostedPeers: (Int) -> String
     public val hostedLastVerified: (String) -> String
     public val hostedNotVerified: String
     public val hostedFailedNote: String
-    public val hostedPause: String
-    public val hostedResume: String
-    public val hostedPausedDone: String
-    public val hostedResumedDone: String
     public val hostedRemove: String
-    public val hostedRemoveDialogTitle: String
-    public val hostedRemoveDialogBody: String
-    public val hostedRemoveDialogConfirm: String
-    public val hostedRemovedDone: String
-    public val hostedEmptyTitle: String
-    public val hostedEmptyBody: String
-    public val hostedRestore: String
 
     // Hosting controls backed by core replica state.
     public val hostingNetworkTitle: String
@@ -681,16 +608,6 @@ public interface NexusStrings {
     public val settingsIdentity: String
     public val settingsBackupTitle: String
     public val settingsBackupBody: String
-    public val settingsStorage: String
-    public val settingsStorageTitle: String
-    public val settingsStorageValue: String
-    public val settingsStorageBody: String
-    public val settingsBandwidth: String
-    public val settingsDownloadLimit: String
-    public val settingsUploadLimit: String
-    public val settingsDownloadLimitValue: String
-    public val settingsUploadLimitValue: String
-    public val settingsBandwidthBody: String
     public val settingsNetwork: String
     public val settingsBootstrapPeers: String
     public val settingsBootstrapValue: (Int) -> String
@@ -725,16 +642,10 @@ public interface NexusStrings {
     public val settingsAboutBuild: String
     public val settingsLicenses: String
     public val settingsLicensesBody: String
-    public val settingsPreviewTools: String
-    public val settingsPreviewToolsBody: String
-    public val settingsPreviewWelcome: String
-    public val settingsPreviewIdentity: String
-    public val settingsPreviewStates: String
 
     // Network status.
     public val networkTitle: String
     public val networkSubtitle: String
-    public val networkDemoNotice: String
     public val networkStateLabel: String
     public val networkNodeState: String
     public val networkOffline: String
@@ -747,7 +658,6 @@ public interface NexusStrings {
     public val networkOnlineBody: String
     public val networkDegradedBody: String
     public val networkPeerCount: String
-    public val networkPeers: (Int) -> String
     public val networkBootstrapTitle: String
     public val networkBootstrapBody: String
     public val networkPathConnected: String
@@ -755,7 +665,6 @@ public interface NexusStrings {
     public val networkPathUnreachable: String
     public val networkRecentErrors: String
     public val networkRecentErrorsBody: String
-    public val networkNoErrors: String
     public val networkErrorNoUsablePath: String
     public val networkErrorBootstrapUnreachable: String
     public val networkErrorPeerTimeout: String
@@ -795,8 +704,6 @@ public interface NexusStrings {
     public val networkHolePunchFailures: String
     public val networkErrorRelayUnavailable: String
     public val networkErrorRelayReservation: String
-    public val networkPreviewTitle: String
-    public val networkPreviewBody: String
     public val networkDisabled: String
     public val networkUnavailable: String
     public val networkStopping: String
@@ -861,23 +768,11 @@ public interface NexusStrings {
 public object EnglishNexusStrings : NexusStrings {
     override val appName: String = "Ember"
     override val appTagline: String = "Local-first file sharing"
-    override val previewLabel: String = "Prototype UI"
-    override val demoBadge: String = "DEMO DATA"
-    override val demoBannerShort: String = "Prototype build — some screens use sample data"
-    override val demoBannerBody: String =
-        "Identity, core lifecycle, library, publish, local Explore, search, profiles, downloads, hosting, and " +
-            "network state are real. Transfers and announcements need a connected peer."
-    override val demoContent: String = "Demo content"
-    override val sampleRecord: String = "Sample record"
-    override val sampleDownload: String = "Sample transfer"
-    override val sampleReplica: String = "Sample replica"
     override val avatarDescription: (String) -> String = { name -> "Profile for $name" }
     override val openRecord: (String) -> String = { title -> "Open $title" }
-    override val demoNoOp: String = "Demo only — nothing was changed."
-    override val notAvailable: String = "Not available in this preview"
+    override val notAvailable: String = "Not available"
     override val notAvailableYet: String = "Not available yet"
     override val retry: String = "Retry"
-    override val showDemoData: String = "Show demo data"
     override val back: String = "Back"
     override val cancel: String = "Cancel"
     override val close: String = "Close"
@@ -888,22 +783,12 @@ public object EnglishNexusStrings : NexusStrings {
     override val learnMore: String = "Learn more"
     override val selected: String = "Selected"
     override val status: String = "Status"
-    override val previewState: String = "Preview state"
-    override val previewStateHelp: String = "Inspect this screen in each data state. No network request is made."
-    override val previewReady: String = "Ready"
-    override val previewLoading: String = "Loading"
-    override val previewEmpty: String = "Empty"
-    override val previewOffline: String = "Offline"
-    override val previewError: String = "Error"
-    override val previewNetworkLabel: String = "Demo network state"
-    override val previewNetworkHelp: String = "Changes only the simulated status. No peer connection is created."
     override val globalNetwork: String = "Global network"
-    override val demoNetwork: String = "Demo network"
     override val profile: String = "Profile"
     override val settings: String = "Settings"
     override val networkStatus: String = "Network status"
     override val publish: String = "Publish"
-    override val versionLine: String = "Ember 0.1.0 · Prototype build"
+    override val versionLine: String = "Ember 0.1.0"
     override val sourceCount: (Int) -> String = { count -> "Sources: $count" }
     override val recordsCount: (Int) -> String = { count -> "$count records" }
     override val lastSeen: (String) -> String = { value -> "Last seen: $value" }
@@ -921,27 +806,9 @@ public object EnglishNexusStrings : NexusStrings {
     override val openProfile: String = "Open profile"
     override val openNetworkStatus: String = "Open network status"
 
-    override val loadingTitle: String = "Loading demo data"
-    override val loadingBody: String =
-        "This is the loading state. No network request is in flight in the preview."
-    override val loadingAction: String = "Show loaded demo data"
-    override val emptyTitle: String = "No demo data in this view"
-    override val emptyBody: String =
-        "This is the empty state. Switch the preview state or restore the sample content."
-    override val emptyAction: String = "Show demo data"
-    override val offlineTitle: String = "Offline (demo)"
-    override val offlineBody: String =
-        "Local data can remain usable while the network is unavailable. This offline state is simulated."
-    override val offlineRetry: String = "Retry"
-    override val offlineViewCached: String = "View local demo data"
-    override val errorTitle: String = "Could not load demo data"
-    override val errorBody: String =
-        "This is an actionable error preview. No stack trace, secret, or local path is shown."
-    override val errorRetry: String = "Retry"
-    override val errorLocalStoreTitle: String = "Could not read local metadata"
-    override val errorLocalStoreBody: String =
-        "The local data store is unavailable. Retry, or open Settings for diagnostics."
-    override val stateDemoNote: String = "Demo state — no real operation is running."
+    override val loadingTitle: String = "Loading"
+    override val loadingBody: String = "Reading the imported files stored on this device."
+    override val emptyBody: String = "Publish a file from your library to see it here."
 
     override val welcomeEyebrow: String = "LOCAL-FIRST / NO ACCOUNT"
     override val welcomeTitle: String = "Find files. Keep the network human."
@@ -949,11 +816,6 @@ public object EnglishNexusStrings : NexusStrings {
         "Ember is a local-first way to publish and discover files. Your identity lives on your device, " +
             "and no central account is required."
     override val welcomePrimary: String = "Create your identity"
-    override val welcomeSecondary: String = "Preview the interface with sample data"
-    override val welcomeSampleNoticeTitle: String = "Sample screens stay labelled"
-    override val welcomeSampleNoticeBody: String =
-        "Your identity is real and stored on this device, and the network status screen reads the " +
-            "core's real network state. Profile editing and publishing are backed by the core too."
     override val welcomeValueLocalTitle: String = "Local-first"
     override val welcomeValueLocalBody: String =
         "Browse local records and saved downloads without waiting for a network."
@@ -1006,14 +868,12 @@ public object EnglishNexusStrings : NexusStrings {
         "Browse verified local records by category. Explore is not a popularity feed."
     override val exploreCategories: String = "Filter by category"
     override val exploreCategoryCount: (String, Int) -> String = { name, count -> "$name ($count)" }
-    override val explorePublishPreview: String = "Preview the publish screen"
+    override val explorePublishAction: String = "Publish a file"
     override val exploreAvailableSection: String = "Available now"
     override val exploreSeenSection: String = "Seen recently"
     override val exploreRecordSection: String = "Record only and no known source"
     override val exploreEmptyFilterTitle: String = "No records in this category"
     override val exploreEmptyFilterBody: String = "Choose another category or show all records."
-    override val exploreDemoNotice: String =
-        "All records are sample data. Availability is simulated and is not a live observation."
     override val exploreLoadMore: String = "Load more records"
     override val exploreStatusGuideTitle: String = "Status terms"
     override val exploreLocalSection: String = "On this device"
@@ -1135,19 +995,13 @@ public object EnglishNexusStrings : NexusStrings {
 
     override val profileTitle: String = "Profile"
     override val profileSubtitle: String = "A public profile is a signed record that only your identity can update."
-    override val profileDemoBadge: String = "Demo profile"
     override val profilePublications: String = "Publications"
     override val profileHostedReplicas: String = "Hosted replicas"
     override val profileJoined: String = "Profile created"
     override val profileKeyLabel: String = "Public key fingerprint"
-    override val profileKeyNote: String =
-        "A signature proves key control, not real-world identity. This fingerprint is sample data."
     override val profileUsernameNote: String = "Usernames are labels, not unique accounts."
     override val profileEdit: String = "Edit profile"
-    override val profileEditUnavailable: String = "Profile editing is not available in this preview."
     override val profileIdentityBackup: String = "Identity backup and restore"
-    override val profileBackupUnavailable: String =
-        "Not available in this preview. There is no central recovery."
     override val profileNetworkLink: String = "View network status"
     override val profileNoPublications: String = "No local publications yet."
     override val profileSignedRecord: String = "Signed record"
@@ -1252,7 +1106,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val fileGlobalNote: String =
         "Global network status is separate from this file's availability."
     override val fileDownload: String = "Download"
-    override val fileDownloadUnavailable: String = "Downloads are not active in this preview."
+    override val fileDownloadUnavailable: String = "This file is already stored on this device."
     override val fileDownloadBusy: String = "Starting download…"
     override val fileRemoteRecordTitle: String = "Remote record"
     override val fileRemoteRecordBody: String =
@@ -1267,21 +1121,18 @@ public object EnglishNexusStrings : NexusStrings {
         if (count == 1) "Start from 1 known provider." else "Start from $count known providers."
     }
     override val fileHost: String = "Host a verified replica"
-    override val fileHostUnavailable: String = "Hosting is not active in this preview."
+    override val fileHostUnavailable: String = "Host this file from the Hosted screen."
     override val fileHostExplain: String =
         "Downloading does not make you a host. Hosting requires an explicit action."
     override val fileUnpublish: String = "Unpublish"
-    override val fileUnpublishDemo: String =
-        "Stops serving and records an unpublish statement (demo)."
+    override val fileUnpublishSubtitle: String =
+        "Stops serving and records an unpublish statement."
     override val fileAlreadyUnpublished: String = "Already unpublished by the uploader."
     override val fileUnpublishedWarning: String =
         "Unpublished by the uploader. Copies held by other peers may still exist."
     override val fileOwnedByYou: String = "Published by you"
     override val fileOpenProfile: String = "View uploader profile"
-    override val fileUploaderProfileUnavailable: String =
-        "Only your own demo profile is available in this preview."
-    override val fileNotFoundTitle: String = "Demo record not found"
-    override val fileNotFoundBody: String = "This record is not part of the sample catalogue."
+    override val fileNotFoundTitle: String = "Publication not found"
     override val fileBackToExplore: String = "Back to Explore"
     override val fileTags: String = "Tags"
     override val fileDescription: String = "Description"
@@ -1318,28 +1169,19 @@ public object EnglishNexusStrings : NexusStrings {
     override val fileUnpublishStopsServing: String = "Serving stops immediately."
     override val fileUnpublishRetainsLocal: String = "Local bytes are retained."
     override val fileUnpublishNotGlobal: String = "Copies held by other peers may remain."
-    override val fileUnpublishDialogTitle: String = "Unpublish this demo publication?"
+    override val fileUnpublishDialogTitle: String = "Unpublish this publication?"
     override val fileUnpublishDialogBody: String =
         "Unpublishing stops this device from serving the publication and records a signed unpublish " +
-            "statement. The local copy stays, and copies other peers already hold may remain. " +
-            "In this preview, no network action is performed."
-    override val fileUnpublishDialogConfirm: String = "Unpublish (demo)"
-    override val fileUnpublishDone: String =
-        "Demo only — the publication was not changed."
+            "statement. The local copy stays, and copies other peers already hold may remain."
+    override val fileUnpublishDialogConfirm: String = "Unpublish"
+    override val fileUnpublishDone: String = "Publication unpublished."
 
     override val publishTitle: String = "Publish a file"
     override val publishSubtitle: String =
         "Publishing signs a record on this device. It is announced to the network only while a " +
             "peer is connected."
-    override val publishUnavailableTitle: String = "Publishing is a demo in this preview"
-    override val publishUnavailableBody: String =
-        "The Rust core supports signed publications, but this form is sample data. " +
-            "It does not import, sign, or announce a file."
-    override val publishDemoForm: String = "Demo form — nothing is uploaded."
     override val publishFileLabel: String = "File"
     override val publishFileValue: String = "Choose a file"
-    override val publishFileUnavailable: String =
-        "File selection is demo-only here. Real publishing imports the file into the managed store."
     override val publishNameLabel: String = "Title"
     override val publishNamePlaceholder: String = "A clear, descriptive title"
     override val publishDescriptionLabel: String = "Description"
@@ -1366,14 +1208,10 @@ public object EnglishNexusStrings : NexusStrings {
         "The Rust core signs the publication with your local identity. " +
             "The private key never enters the record or the network."
     override val publishAfterTitle: String = "Publication states"
-    override val publishAfterDemo: String = "Sample states — no record exists."
     override val publishAfterContentId: String = "Content ID"
     override val publishAfterSignature: String = "Signature"
     override val publishAfterServing: String = "Serving"
     override val publishAfterAvailability: String = "Availability"
-    override val publishAfterSignatureVerified: String = "Verified (sample)"
-    override val publishAfterServingOnline: String = "While this device is online (sample)"
-    override val publishAfterAvailabilityValue: String = "Available now (sample)"
     override val publishAfterNote: String =
         "These states are independent. A verified signature does not promise that a source is online."
     override val publishPlannedTitle: String = "What publishing does"
@@ -1492,8 +1330,6 @@ public object EnglishNexusStrings : NexusStrings {
     override val downloadsTitle: String = "Downloads"
     override val downloadsSubtitle: String =
         "Stored transfers reported by the core. A completed file moves into the library only after full verification."
-    override val downloadsDemoNotice: String =
-        "Demo transfers. No bytes are moving and no files are stored."
     override val downloadsActiveSection: String = "Active transfers"
     override val downloadsCompletedSection: String = "Completed downloads"
     override val downloadsStatusDownloading: String = "Downloading"
@@ -1506,25 +1342,15 @@ public object EnglishNexusStrings : NexusStrings {
     override val downloadsNotVerified: String = "Not verified yet"
     override val downloadsSpeedLabel: (String) -> String = { speed -> "Speed: $speed" }
     override val downloadsSourcePeerLabel: (String) -> String = { peer -> "Serving peer: $peer" }
-    override val downloadsPausedNote: String = "Transfer controls are not active in this preview."
     override val downloadsDelete: String = "Delete download"
-    override val downloadsDeleteDialogTitle: String = "Delete this demo download?"
-    override val downloadsDeleteDialogBody: String =
-        "Deleting a download removes the local copy only. It does not affect other peers' copies or the " +
-            "publication record. In this preview, no file is deleted."
-    override val downloadsDeleteDialogConfirm: String = "Delete (demo)"
-    override val downloadsDeletedDone: String = "Demo only — no file was deleted."
     override val downloadsEmptyTitle: String = "No stored transfers"
     override val downloadsEmptyBody: String =
         "Nothing is downloading and no incomplete transfer is stored on this device. A transfer needs a " +
             "connected peer that serves the content."
-    override val downloadsRestore: String = "Restore demo downloads"
     override val downloadsCompleteNote: String =
         "Completed downloads remain in the library until you delete or export them."
     override val downloadsVerifyingNote: String =
         "Verifying chunks — completion is not claimed until every chunk proof passes."
-    override val downloadsFailedNote: String =
-        "The source disappeared. Retrying a transfer is not active in this preview."
 
     override val downloadsPausedSection: String = "Paused transfers"
     override val downloadsStoppedSection: String = "Stopped transfers"
@@ -1581,7 +1407,6 @@ public object EnglishNexusStrings : NexusStrings {
     override val hostedTitle: String = "Hosted files"
     override val hostedSubtitle: String =
         "Hosting is an explicit choice. A replica serves the original signed record and never becomes the uploader."
-    override val hostedDemoNotice: String = "Demo replicas. Nothing is being served to peers."
     override val hostedHowTitle: String = "Hosting is an explicit choice"
     override val hostedHowBody: String =
         "Ember never silently seeds content. Downloading a file does not create a hosting obligation. " +
@@ -1597,26 +1422,11 @@ public object EnglishNexusStrings : NexusStrings {
     override val hostedNotServing: String = "Not serving"
     override val hostedLastSeen: (String) -> String = { value -> "Last served: $value" }
     override val hostedYouHost: String = "You host this replica"
-    override val hostedPeers: (Int) -> String = { count -> "Peers served (demo): $count" }
     override val hostedLastVerified: (String) -> String = { value -> "Last verified: $value" }
     override val hostedNotVerified: String = "Not verified yet"
     override val hostedFailedNote: String =
         "Verification failed. This replica is not advertised or served."
-    override val hostedPause: String = "Pause hosting (demo)"
-    override val hostedResume: String = "Resume hosting (demo)"
-    override val hostedPausedDone: String = "Demo only — hosting was paused in this preview."
-    override val hostedResumedDone: String = "Demo only — hosting was resumed in this preview."
     override val hostedRemove: String = "Stop hosting"
-    override val hostedRemoveDialogTitle: String = "Stop hosting this demo replica?"
-    override val hostedRemoveDialogBody: String =
-        "This removes your replica and stops serving it. It does not change the original uploader's record " +
-            "or copies held by other peers. In this preview, nothing is changed."
-    override val hostedRemoveDialogConfirm: String = "Stop hosting (demo)"
-    override val hostedRemovedDone: String = "Demo only — hosting was not changed."
-    override val hostedEmptyTitle: String = "No demo hosted files"
-    override val hostedEmptyBody: String =
-        "Hosting actions are simulated. Restore the sample list to keep exploring."
-    override val hostedRestore: String = "Restore demo hosted files"
 
     override val hostingNetworkTitle: String = "Hosting is local until a peer connects"
     override val hostingNetworkBody: String =
@@ -1719,17 +1529,6 @@ public object EnglishNexusStrings : NexusStrings {
     override val settingsBackupTitle: String = "Identity backup and restore"
     override val settingsBackupBody: String =
         "Not available yet. Losing your key will mean losing your identity; there is no central recovery."
-    override val settingsStorage: String = "Storage"
-    override val settingsStorageTitle: String = "Demo library usage"
-    override val settingsStorageValue: String = "1.8 GB of 10 GB (sample)"
-    override val settingsStorageBody: String =
-        "Quota enforcement and cleanup arrive with the local store."
-    override val settingsBandwidth: String = "Bandwidth"
-    override val settingsDownloadLimit: String = "Download limit"
-    override val settingsUploadLimit: String = "Hosting limit"
-    override val settingsDownloadLimitValue: String = "8 Mbps (demo)"
-    override val settingsUploadLimitValue: String = "2 Mbps (demo)"
-    override val settingsBandwidthBody: String = "Limits are placeholders in this preview."
     override val settingsNetwork: String = "Network"
     override val settingsBootstrapPeers: String = "Bootstrap peers"
     override val settingsBootstrapValue: (Int) -> String = { count -> "$count configured" }
@@ -1741,7 +1540,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val settingsNetworkState: String = "Core state"
     override val settingsLanguage: String = "Language"
     override val settingsLanguageValue: String = "English (United States)"
-    override val settingsLanguageBody: String = "Language selection is not active in this preview."
+    override val settingsLanguageBody: String = "Only English is available in this release."
     override val settingsDiagnostics: String = "Diagnostics and privacy"
     override val settingsDiagnosticsExport: String = "Export redacted diagnostics"
     override val settingsDiagnosticsBody: String =
@@ -1763,27 +1562,17 @@ public object EnglishNexusStrings : NexusStrings {
     override val coreStatusUnavailable: String = "Unavailable"
     override val settingsPrivacyTitle: String = "Privacy"
     override val settingsPrivacyBody: String =
-        "No telemetry is enabled by default. Demo settings and sample data stay on this device."
+        "No telemetry is enabled by default. Settings and local data stay on this device."
     override val settingsAbout: String = "About"
     override val settingsAboutVersion: String = "Ember 0.1.0"
-    override val settingsAboutBuild: String =
-        "Prototype UI - identity and core are real; other screens show sample data"
+    override val settingsAboutBuild: String = "Public preview · Preview build"
     override val settingsLicenses: String = "Open-source licenses"
     override val settingsLicensesBody: String =
         "License inventory is documented in the repository."
-    override val settingsPreviewTools: String = "Preview tools"
-    override val settingsPreviewToolsBody: String =
-        "Open the onboarding screens or inspect data states. Identity setup is real; no network action is performed."
-    override val settingsPreviewWelcome: String = "View welcome screen"
-    override val settingsPreviewIdentity: String = "View identity setup"
-    override val settingsPreviewStates: String =
-        "The Preview state bar on data-driven screens switches between ready, loading, empty, offline, and error."
 
     override val networkTitle: String = "Network status"
     override val networkSubtitle: String =
         "Global connectivity is separate from any file's availability."
-    override val networkDemoNotice: String =
-        "Simulated network status. No peer connection exists."
     override val networkStateLabel: String = "Global state"
     override val networkNodeState: String = "Node state"
     override val networkOffline: String = "Offline"
@@ -1801,7 +1590,6 @@ public object EnglishNexusStrings : NexusStrings {
         "This node is listening but no peer is connected. Add a bootstrap peer or relay, or check the " +
             "configured ones."
     override val networkPeerCount: String = "Connected peers"
-    override val networkPeers: (Int) -> String = { count -> "$count peers (demo)" }
     override val networkBootstrapTitle: String = "Bootstrap paths"
     override val networkBootstrapBody: String =
         "Bootstrap peers are entry points, not identity or content authorities."
@@ -1811,7 +1599,6 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkRecentErrors: String = "Recent errors"
     override val networkRecentErrorsBody: String =
         "Errors are redacted. No raw stack traces, secrets, or local paths are shown."
-    override val networkNoErrors: String = "No recent demo errors."
     override val networkErrorNoUsablePath: String = "No usable network path was found."
     override val networkErrorBootstrapUnreachable: String = "A bootstrap path was unreachable."
     override val networkErrorPeerTimeout: String = "A peer connection timed out."
@@ -1819,7 +1606,7 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkDiagnosticsBody: String =
         "A redacted diagnostics export will be available in a later stage."
     override val networkExport: String = "Export redacted diagnostics"
-    override val networkExportUnavailable: String = "Not available in this preview"
+    override val networkExportUnavailable: String = "Not available yet"
     override val networkSeparateTitle: String = "Global state vs file availability"
     override val networkSeparateBody: String =
         "A file can be record-only while the node is online, or seen recently while the node is degraded. " +
@@ -1857,9 +1644,6 @@ public object EnglishNexusStrings : NexusStrings {
     override val networkErrorRelayUnavailable: String = "No community relay was reachable."
     override val networkErrorRelayReservation: String =
         "A relay reservation was refused or timed out."
-    override val networkPreviewTitle: String = "Demo network state"
-    override val networkPreviewBody: String =
-        "Switch the simulated global state. This does not change a real network or file availability."
     override val networkDisabled: String = "Networking disabled"
     override val networkUnavailable: String = "Unavailable"
     override val networkStopping: String = "Stopping"

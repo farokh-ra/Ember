@@ -46,8 +46,8 @@ import io.nexus.ui.theme.NexusSpacing
 /**
  * Explore backed by the core's verified local index.
  *
- * Explore is local-only in this build. The screen never shows sample records
- * and never implies that a peer or index provider contributed a result.
+ * Explore is local-only in this build. The screen shows only records from the
+ * local index and never implies that a peer or index provider contributed a result.
  */
 @Composable
 public fun ExploreScreen(
@@ -94,7 +94,7 @@ public fun ExploreScreen(
             CoverageSummary(coverage = coverage)
         }
         NexusActionRow(
-            title = strings.explorePublishPreview,
+            title = strings.explorePublishAction,
             subtitle = strings.publishSubtitle,
             icon = NexusIcons.Upload,
             onClick = onOpenPublish,

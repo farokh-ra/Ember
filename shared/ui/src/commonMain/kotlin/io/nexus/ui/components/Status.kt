@@ -21,9 +21,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.nexus.core.api.NetworkState
-import io.nexus.presentation.demo.DownloadStatus
-import io.nexus.presentation.demo.PublicationAvailability
-import io.nexus.presentation.demo.ReplicaVerification
 import io.nexus.ui.icons.NexusIcons
 import io.nexus.ui.resources.LocalNexusStrings
 import io.nexus.ui.resources.NexusStrings
@@ -110,32 +107,6 @@ public fun StatusBadge(
     }
 }
 
-/** File-level availability badge using canonical product vocabulary. */
-@Composable
-public fun AvailabilityBadge(
-    availability: PublicationAvailability,
-    modifier: Modifier = Modifier,
-) {
-    val strings = LocalNexusStrings.current
-    when (availability) {
-        PublicationAvailability.AVAILABLE_NOW -> {
-            StatusBadge(strings.availabilityAvailableNow, StatusTone.AVAILABLE, NexusIcons.Check, modifier)
-        }
-
-        PublicationAvailability.SEEN_RECENTLY -> {
-            StatusBadge(strings.availabilitySeenRecently, StatusTone.CAUTION, NexusIcons.Clock, modifier)
-        }
-
-        PublicationAvailability.NO_KNOWN_SOURCE -> {
-            StatusBadge(strings.availabilityNoKnownSource, StatusTone.NEUTRAL, NexusIcons.Search, modifier)
-        }
-
-        PublicationAvailability.RECORD_ONLY -> {
-            StatusBadge(strings.availabilityRecordOnly, StatusTone.NEUTRAL, NexusIcons.File, modifier)
-        }
-    }
-}
-
 /** Separate lifecycle badge for an unpublish tombstone. */
 @Composable
 public fun UnpublishedBadge(modifier: Modifier = Modifier) {
@@ -159,20 +130,6 @@ public fun ServingBadge(
         text = if (serving) strings.fileServingNow else strings.fileNotServing,
         tone = if (serving) StatusTone.AVAILABLE else StatusTone.NEUTRAL,
         icon = if (serving) NexusIcons.Hosted else NexusIcons.Clock,
-        modifier = modifier,
-    )
-}
-
-@Composable
-public fun SourceStatusBadge(
-    online: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val strings = LocalNexusStrings.current
-    StatusBadge(
-        text = if (online) strings.sourceOnline else strings.sourceOffline,
-        tone = if (online) StatusTone.AVAILABLE else StatusTone.NEUTRAL,
-        icon = if (online) NexusIcons.Check else NexusIcons.Clock,
         modifier = modifier,
     )
 }
@@ -203,60 +160,6 @@ public fun ContentVerificationBadge(
         icon = if (verified) NexusIcons.Check else NexusIcons.File,
         modifier = modifier,
     )
-}
-
-@Composable
-public fun DownloadStatusBadge(
-    status: DownloadStatus,
-    modifier: Modifier = Modifier,
-) {
-    val strings = LocalNexusStrings.current
-    when (status) {
-        DownloadStatus.DOWNLOADING -> {
-            StatusBadge(strings.downloadsStatusDownloading, StatusTone.INFO, NexusIcons.Downloads, modifier)
-        }
-
-        DownloadStatus.PAUSED -> {
-            StatusBadge(strings.downloadsStatusPaused, StatusTone.CAUTION, NexusIcons.Pause, modifier)
-        }
-
-        DownloadStatus.VERIFYING -> {
-            StatusBadge(strings.downloadsStatusVerifying, StatusTone.INFO, NexusIcons.Refresh, modifier)
-        }
-
-        DownloadStatus.COMPLETE -> {
-            StatusBadge(strings.downloadsStatusComplete, StatusTone.AVAILABLE, NexusIcons.Check, modifier)
-        }
-
-        DownloadStatus.FAILED -> {
-            StatusBadge(strings.downloadsStatusFailed, StatusTone.NEGATIVE, NexusIcons.Error, modifier)
-        }
-    }
-}
-
-@Composable
-public fun HostedStatusBadge(
-    verification: ReplicaVerification,
-    modifier: Modifier = Modifier,
-) {
-    val strings = LocalNexusStrings.current
-    when (verification) {
-        ReplicaVerification.VERIFIED -> {
-            StatusBadge(strings.hostedStatusVerified, StatusTone.AVAILABLE, NexusIcons.Shield, modifier)
-        }
-
-        ReplicaVerification.VERIFYING -> {
-            StatusBadge(strings.hostedStatusVerifying, StatusTone.INFO, NexusIcons.Refresh, modifier)
-        }
-
-        ReplicaVerification.PAUSED -> {
-            StatusBadge(strings.hostedStatusPaused, StatusTone.CAUTION, NexusIcons.Pause, modifier)
-        }
-
-        ReplicaVerification.FAILED -> {
-            StatusBadge(strings.hostedStatusFailed, StatusTone.NEGATIVE, NexusIcons.Error, modifier)
-        }
-    }
 }
 
 /** Clickable global network indicator. Text and icon distinguish every state. */

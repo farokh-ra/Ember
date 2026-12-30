@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.nexus.ui.icons.NexusIcons
-import io.nexus.ui.resources.LocalNexusStrings
 import io.nexus.ui.theme.NexusCodeTextStyle
 import io.nexus.ui.theme.NexusSizes
 import io.nexus.ui.theme.NexusSpacing
@@ -113,19 +112,7 @@ public fun NexusSectionHeader(
     }
 }
 
-/** Visible demo-data marker. Colour is paired with text and an icon. */
-@Composable
-public fun NexusDemoBadge(modifier: Modifier = Modifier) {
-    val strings = LocalNexusStrings.current
-    StatusBadge(
-        text = strings.demoBadge,
-        tone = StatusTone.CAUTION,
-        icon = NexusIcons.Info,
-        modifier = modifier,
-    )
-}
-
-/** Inline notice used for demo disclaimers and honest-state explanations. */
+/** Inline notice used for honest-state explanations. */
 @Composable
 public fun NexusInfoBanner(
     title: String,

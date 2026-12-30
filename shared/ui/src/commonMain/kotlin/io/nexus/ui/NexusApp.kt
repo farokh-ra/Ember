@@ -40,14 +40,10 @@ import io.nexus.core.api.ProfilePublishResult
 import io.nexus.core.api.PublishResult
 import io.nexus.core.api.ReplicaResult
 import io.nexus.core.api.UnpublishResult
-import io.nexus.presentation.PreviewNetworkState
-import io.nexus.presentation.PreviewScenario
-import io.nexus.presentation.demo.DemoCatalog
 import io.nexus.presentation.isDark
 import io.nexus.presentation.navigation.AppDestination
 import io.nexus.ui.components.NexusBottomBar
 import io.nexus.ui.components.NexusCompactTopBar
-import io.nexus.ui.components.NexusGlobalDemoBanner
 import io.nexus.ui.components.NexusSideRail
 import io.nexus.ui.components.NexusSnackbarHost
 import io.nexus.ui.components.navigationLabel
@@ -190,7 +186,6 @@ private fun NexusAppFrame(
     ) {
         val expanded = maxWidth >= NexusBreakpoints.expanded
         Column(modifier = Modifier.fillMaxSize()) {
-            NexusGlobalDemoBanner()
             if (expanded && showChrome) {
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     NexusSideRail(
@@ -258,9 +253,7 @@ private fun compactTitle(
 ): String =
     when (destination) {
         is AppDestination.FileDetails -> {
-            DemoCatalog.publication(destination.recordId)?.title
-                ?: localPublicationTitle
-                ?: strings.fileDetailsTitle
+            localPublicationTitle ?: strings.fileDetailsTitle
         }
 
         else -> {
@@ -284,16 +277,11 @@ private fun NexusScreenHost(
     val state = controller.state
     val strings = LocalNexusStrings.current
     val scope = rememberCoroutineScope()
-    val scenario: PreviewScenario = state.previewScenario
-    val network: PreviewNetworkState = state.previewNetwork
-    val onScenarioChange: (PreviewScenario) -> Unit = controller::setPreviewScenario
-    val onNetworkChange: (PreviewNetworkState) -> Unit = controller::setPreviewNetwork
 
     when (val destination = state.destination) {
         AppDestination.Welcome -> {
             WelcomeScreen(
                 onCreateIdentity = { controller.navigateTo(AppDestination.IdentitySetup) },
-                onPreviewDemo = { controller.startDemo() },
                 onBack = if (state.canGoBack) controller::back else null,
             )
         }
@@ -406,22 +394,12 @@ private fun NexusScreenHost(
         }
 
         is AppDestination.FileDetails -> {
-            val isDemoRecord = DemoCatalog.publication(destination.recordId) != null
-            LaunchedEffect(destination.recordId, isDemoRecord) {
-                if (!isDemoRecord) {
-                    controller.openPublication(destination.recordId)
-                }
+            LaunchedEffect(destination.recordId) {
+                controller.openPublication(destination.recordId)
             }
             FileDetailsScreen(
                 recordId = destination.recordId,
-                scenario = scenario,
-                network = network,
-                localPublication =
-                    if (isDemoRecord) {
-                        null
-                    } else {
-                        controller.publicationDetails?.takeIf { it.publicationId == destination.recordId }
-                    },
+                localPublication = controller.publicationDetails?.takeIf { it.publicationId == destination.recordId },
                 localLoading = controller.publicationDetailsLoading,
                 localError = controller.publicationDetailsError,
                 unpublishing = controller.unpublishing,
@@ -453,10 +431,6 @@ private fun NexusScreenHost(
                         )
                     }
                 },
-                onOpenProfile = { controller.navigateTo(AppDestination.Profile) },
-                onShowMessage = onShowMessage,
-                onScenarioChange = onScenarioChange,
-                onNetworkChange = onNetworkChange,
                 onBack = controller::back,
             )
         }
@@ -614,8 +588,6 @@ private fun NexusScreenHost(
             SettingsScreen(
                 themeMode = state.themeMode,
                 onThemeChange = controller::setThemeMode,
-                onOpenWelcome = { controller.navigateTo(AppDestination.Welcome) },
-                onOpenIdentity = { controller.navigateTo(AppDestination.IdentitySetup) },
                 networkState = controller.networkStatus?.state,
                 bootstrapCount = controller.networkBootstrap.size,
                 relayCount = controller.networkRelays.size,

@@ -28,7 +28,6 @@ import io.nexus.ui.LocalIdentityStatus
 import io.nexus.ui.components.NexusBackButton
 import io.nexus.ui.components.NexusInfoBanner
 import io.nexus.ui.components.NexusPrimaryButton
-import io.nexus.ui.components.NexusSecondaryButton
 import io.nexus.ui.components.NexusWordmark
 import io.nexus.ui.icons.NexusIcons
 import io.nexus.ui.resources.LocalNexusStrings
@@ -40,7 +39,6 @@ import io.nexus.ui.theme.NexusSpacing
 @Composable
 public fun WelcomeScreen(
     onCreateIdentity: () -> Unit,
-    onPreviewDemo: () -> Unit,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
 ) {
@@ -104,11 +102,6 @@ public fun WelcomeScreen(
                         enabled = !identityLocked,
                         icon = NexusIcons.User,
                     )
-                    NexusSecondaryButton(
-                        text = strings.welcomeSecondary,
-                        onClick = onPreviewDemo,
-                        icon = NexusIcons.Explore,
-                    )
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(NexusSpacing.sm)) {
@@ -118,12 +111,6 @@ public fun WelcomeScreen(
                         onClick = onCreateIdentity,
                         enabled = !identityLocked,
                         icon = NexusIcons.User,
-                    )
-                    NexusSecondaryButton(
-                        modifier = Modifier.fillMaxWidth(),
-                        text = strings.welcomeSecondary,
-                        onClick = onPreviewDemo,
-                        icon = NexusIcons.Explore,
                     )
                 }
             }
@@ -135,12 +122,6 @@ public fun WelcomeScreen(
                     icon = NexusIcons.Warning,
                 )
             }
-            NexusInfoBanner(
-                title = strings.welcomeSampleNoticeTitle,
-                body = strings.welcomeSampleNoticeBody,
-                tone = io.nexus.ui.components.StatusTone.INFO,
-                icon = NexusIcons.Info,
-            )
             Spacer(modifier = Modifier.height(NexusSpacing.sm))
             if (expanded) {
                 Row(

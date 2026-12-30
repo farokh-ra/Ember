@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -24,90 +23,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import io.nexus.presentation.content.ContentState
-import io.nexus.presentation.content.UiErrorCode
 import io.nexus.ui.icons.NexusIcons
-import io.nexus.ui.resources.LocalNexusStrings
 import io.nexus.ui.theme.NexusSizes
 import io.nexus.ui.theme.NexusSpacing
 import io.nexus.ui.theme.NexusTheme
 
-/**
- * Renders one of the five required content states for a data-driven screen.
- *
- * Every non-ready panel includes an explicit way out of the state and a visible
- * note that the operation is simulated. Error copy never exposes internals.
- */
-@Composable
-public fun <T> ContentStateHost(
-    state: ContentState<T>,
-    onShowData: () -> Unit,
-    modifier: Modifier = Modifier,
-    emptyTitle: String? = null,
-    emptyBody: String? = null,
-    emptyActionLabel: String? = null,
-    onEmptyAction: (() -> Unit)? = null,
-    content: @Composable (T) -> Unit,
-) {
-    val strings = LocalNexusStrings.current
-    when (state) {
-        ContentState.Loading -> {
-            ContentStatePanel(
-                title = strings.loadingTitle,
-                body = strings.loadingBody,
-                icon = NexusIcons.Refresh,
-                tone = StatusTone.INFO,
-                actionLabel = strings.loadingAction,
-                onAction = onShowData,
-                showProgress = true,
-                modifier = modifier,
-            )
-        }
-
-        ContentState.Empty -> {
-            ContentStatePanel(
-                title = emptyTitle ?: strings.emptyTitle,
-                body = emptyBody ?: strings.emptyBody,
-                icon = NexusIcons.Folder,
-                tone = StatusTone.NEUTRAL,
-                actionLabel = emptyActionLabel ?: strings.emptyAction,
-                onAction = onEmptyAction ?: onShowData,
-                modifier = modifier,
-            )
-        }
-
-        ContentState.Offline -> {
-            ContentStatePanel(
-                title = strings.offlineTitle,
-                body = strings.offlineBody,
-                icon = NexusIcons.Globe,
-                tone = StatusTone.NEGATIVE,
-                actionLabel = strings.offlineViewCached,
-                onAction = onShowData,
-                modifier = modifier,
-            )
-        }
-
-        is ContentState.Error -> {
-            val localStore = state.code == UiErrorCode.LOCAL_STORE_UNAVAILABLE
-            ContentStatePanel(
-                title = if (localStore) strings.errorLocalStoreTitle else strings.errorTitle,
-                body = if (localStore) strings.errorLocalStoreBody else strings.errorBody,
-                icon = NexusIcons.Error,
-                tone = StatusTone.NEGATIVE,
-                actionLabel = strings.errorRetry,
-                onAction = onShowData,
-                modifier = modifier,
-            )
-        }
-
-        is ContentState.Ready -> {
-            content(state.value)
-        }
-    }
-}
-
-/** Centered state panel with an icon, explanation, action, and demo note. */
+/** Centered state panel with an icon, explanation, and optional action. */
 @Composable
 public fun ContentStatePanel(
     title: String,
@@ -120,9 +41,7 @@ public fun ContentStatePanel(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
     showProgress: Boolean = false,
-    showDemoNote: Boolean = true,
 ) {
-    val strings = LocalNexusStrings.current
     val colors = nexusToneColors(tone)
     Surface(
         modifier =
@@ -184,25 +103,6 @@ public fun ContentStatePanel(
                 }
                 if (secondaryActionLabel != null && onSecondaryAction != null) {
                     NexusTertiaryButton(text = secondaryActionLabel, onClick = onSecondaryAction)
-                }
-                if (showDemoNote) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(NexusSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = NexusIcons.Info,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = strings.stateDemoNote,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
                 }
             }
         }
