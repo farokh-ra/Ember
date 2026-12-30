@@ -1,11 +1,12 @@
 # Ember 0.1.0 release notes
 
-**Release date:** not yet published
+**Release date:** 2026-12-30 (public preview)
 **Version:** 0.1.0 (`versionCode` 100)
 **Protocol:** v1 (identify `0.1.0-stage-12`)
 **Database schema:** 11
-**Status:** Stage 19 release candidate. Test-signed only; production signing,
-Android runtime testing, and real-network testing remain open. See
+**Status:** Public preview. Users are the beta testers. Android runtime evidence,
+Windows 11 evidence, upgrade evidence, and public Windows trust remain open; the
+approved scope is in [PREVIEW_SCOPE.md](PREVIEW_SCOPE.md) and the gaps are in
 [Known Limitations](KNOWN_LIMITATIONS.md).
 
 ## What Ember is
@@ -29,6 +30,9 @@ Windows. There is no account server, central index, or mandatory relay.
 - Hosting, local and distributed search, and multi-peer resilience.
 - Local peer blocking, local abuse reports, advisory file-safety notices, and
   delegated previews. Downloaded files are never executed.
+- A shared Compose UI wired to the local core for identity, profile, import,
+  library, publishing, hosting, downloads, Explore, search, and network status,
+  with demo data and preview controls removed.
 - Per-user Windows MSI and portable ZIP.
 - Signed Android APK and AAB build pipeline.
 
@@ -74,25 +78,37 @@ upgrade UUID or the Android signing key. See
 
 ## Known limits
 
-- The packaged UI is a clickable demo shell. It is not yet wired to the Rust core
-  for networking, publishing, hosting, or search flows.
+- This is a preview, not a finished public launch. The network has no independent
+  operators, no interoperability has been tested, and no infrastructure directory
+  is published. Peers are whoever runs the app.
 - Android runtime behaviour, battery use, and low-memory performance were not
-  measured. Only build and static package checks are claimed.
+  measured. The APK is signed and statically verified but has not been run on a
+  device.
 - No real poor-network, mobile, IPv6, or network-change testing was performed.
 - No independent security review has been completed.
-- The Windows MSI removes its install directory on uninstall. User data placement
-  and an uninstall keep/remove choice are required before core data is stored by
-  the packaged app.
+- The Windows installer is per user. Uninstall removes the install directory and
+  leaves `%LOCALAPPDATA%\Ember\data` in place; there is no keep/remove prompt.
+- `0.1.0` is the first package, so upgrading from an earlier version is untested.
 - Crash reporting and telemetry are not included. There is no automatic upload of
   crash data or diagnostics.
-- Production signing certificates were not available for this candidate.
-  Artifacts were test-signed with an ephemeral Android key and a self-signed
-  Windows certificate. Verify signatures and checksums before distributing any
-  build from this stage.
-- Windows 11 and Android devices were not available for runtime testing.
-- The release script produces a CycloneDX SBOM and a third-party notice bundle.
-  The bundle is generated best-effort and has not been reviewed by counsel. The
-  Windows application includes `LICENSE.md` and the notice summary.
+- Windows artifacts are signed with a self-signed preview certificate. Windows
+  shows an unknown-publisher prompt, and checksums plus signature verification are
+  the only integrity checks you can rely on. Android artifacts use the project's
+  persistent upload key and must keep using it for future updates.
+- Windows 11 and Android devices were not available for runtime testing. Windows
+  runtime checks were made on Windows 10 19045 only.
+- The release ships a CycloneDX SBOM and a third-party notice bundle. The bundle
+  was reviewed for the shipped dependency graph but not by counsel. The Windows
+  application includes `LICENSE.md` and the notice summary.
+
+## Fixed in this build
+
+- The demo catalog, preview-state controls, sample-data screens, and placeholder
+  storage/bandwidth settings were removed from the shipped application. Every
+  screen now uses the local core or an honest unavailable state.
+- Closing the Windows window now exits the process. Earlier builds could leave
+  Ember running with no window because the AWT toolkit shutdown hook hung; the
+  close path now stops the core with a bounded wait and then halts the JVM.
 
 ## Verification
 

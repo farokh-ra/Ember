@@ -1,10 +1,13 @@
 # Accessibility and localization review - Ember 0.1.0
 
 **Reviewed:** 2026-11-26
+**Updated:** 2026-12-30
 **Scope:** Shared Compose Multiplatform UI and the Windows/Android application
 shells
 **State:** Baseline accessibility review complete; localization is not
-implemented; no assisted-technology testing was possible.
+implemented; no assisted-technology testing was possible. The baseline review
+was performed on the Stage 04 shell; the core-wired no-demo `0.1.0` screens have
+not had a separate assistive-technology review.
 
 ## 1. What already exists
 
@@ -80,7 +83,8 @@ Before a public release:
 - Ember 0.1.0 is not claimed to be screen-reader complete.
 - Ember 0.1.0 is not localized.
 - Ember 0.1.0 is not claimed to meet platform accessibility certification.
-- The demo shell's accessibility does not prove the future core-driven screens.
+- The Stage 04 shell baseline does not prove the accessibility of the
+  core-driven screens shipped in 0.1.0.
 
 The baseline component work is real and tested. The missing evidence is
 assistive-technology testing, localization, and platform integration, not the

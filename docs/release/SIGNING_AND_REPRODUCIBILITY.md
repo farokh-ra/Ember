@@ -58,28 +58,54 @@ The MSI is signed after jpackage produces it. The executable inside the app imag
 is signed before the portable ZIP is created, so the ZIP payload is signed even
 though the ZIP container is not.
 
-## 4. Test-signing evidence
+## 4. Preview signing for `0.1.0`
 
-Production keys were not available. Stage 19 used an ephemeral 4096-bit RSA
-Android key and a self-signed Windows code-signing certificate valid for two
-days. Both were deleted after the test run and were never committed.
+The `0.1.0` artifacts are signed with project key material generated on
+2026-12-09. The keys live outside the repository and the release workflow
+mounts them from repository secrets; no key, password, or PFX is committed.
 
-What the test proves:
+Android:
+
+| Item | Value |
+|---|---|
+| Keystore | PKCS#12, 4096-bit RSA, alias `ember` |
+| Certificate | `CN=Ember Release, O=Ember`, SHA-384 with RSA, valid 2026-12-09 to 2054-04-26 |
+| Keystore SHA-256 | `E80655C88BA7209708AC71E2BE3934BCAD2805C1AA5118C655D96F5C666F7993` |
+| Certificate SHA-256 | `80:87:27:21:C4:1B:30:77:FD:39:6D:C3:04:94:A6:EC:0D:AC:DE:09:AF:65:83:0F:BB:89:DB:A2:08:08:93:30` |
+
+The keystore must be reused for every later APK; losing it makes updates
+impossible for installed users. It is backed up outside the repository, with the
+passwords stored separately from the backup.
+
+Windows:
+
+| Item | Value |
+|---|---|
+| Certificate | `CN=Ember Preview (self-signed), O=Ember`, valid 2026-12-09 to 2028-12-09 |
+| Thumbprint | `DFB766792C58DD693E701418A7ED7447F96BC560` |
+| Purpose | Code signing extended key usage, private key present in the PFX |
+
+What the set proves:
 
 - The Android build consumes an external keystore and produces a v2-signed APK
   and a signed AAB.
-- The Windows build signs the executable and MSI, and the signer certificate is
-  present on the artifacts.
-- Verification detects a missing or invalid signature.
+- The Windows build signs `Ember.exe` and the MSI, and the signer certificate is
+  present on both.
+- `verify-release.ps1 -RequireSigned` detects a missing or invalid signature and
+  passes on the real artifact set.
 
 What it does not prove:
 
-- Public trust. The self-signed certificate has status `UnknownError` because its
-  chain is not trusted. The Android certificate is self-signed.
-- Timestamping against a production timestamp authority.
-- Key custody, hardware-token use, or certificate revocation procedures.
+- Public trust. The Windows certificate is self-signed, so
+  `Get-AuthenticodeSignature` reports `UnknownError` and Windows shows an
+  unknown-publisher prompt. The Android certificate is also self-signed; nothing
+  in the release claims it is a verified identity.
+- Key custody, hardware-token use, or certificate revocation procedures. Both
+  keys are files on one machine, not in an HSM.
+- That the same key will sign the next release on another machine unless the
+  backup is restored.
 
-A production release must be signed with organization-owned certificates in the
+A public launch must be signed with organization-owned certificates in the
 release environment. See [SECURITY_RELEASE_CHECKLIST.md](../security/SECURITY_RELEASE_CHECKLIST.md).
 
 ## 5. Verification commands
@@ -162,8 +188,8 @@ Known limits:
 - The SBOM describes the build graph from lock data, including build and test
   dependencies. It is not only the runtime closure.
 - The notice bundle is best-effort. Some build-only archives contain no licence
-  file; the generator reports the count and a public release still needs a
-  reviewed bundle with no unexplained component.
+  file; the generator reports the count. The `0.1.0` preview ships the reviewed
+  bundle, and later releases must reproduce it with no unexplained component.
 - Windows builds on different hosts may embed different timestamps.
 
 Release artifacts are **verifiable** in inputs, checksums, and signatures. They
@@ -196,3 +222,10 @@ Required secrets:
 Optional repository variable: `EMBER_TIMESTAMP_URL`.
 
 The workflow fails closed when a signing secret is absent.
+
+All six secrets are configured. The first full signed run was `48331772308` on
+2026-12-09; it produced the `0.1.0` artifact set as workflow artifacts, and
+`verify-release.ps1 -RequireSigned` passed on the downloaded files. The tag
+triggered `v0.1.0` workflow rebuilds and publishes the preview from the release
+notes. The Windows signature is present but its chain is untrusted, which is the
+preview-signing limit described in section 4.

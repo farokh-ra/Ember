@@ -1,13 +1,14 @@
 # Post-Launch Maintenance Plan
 
-**Status:** Proposed for Stage 20; no public launch has occurred
+**Status:** Active plan for the `0.1.0` labelled preview; public launch still pending
 **Applies to:** Official Ember releases and any future public infrastructure
-**Last updated:** 2026-11-26
+**Last updated:** 2026-12-30
 
-This plan describes how Ember would be maintained after a public release. It is
-a draft. The project has not launched, has no production signing material, and
-has no independent infrastructure operators. Nothing here should be read as a
-service-level commitment.
+This plan describes how Ember is maintained after a release. Ember `0.1.0` is
+published as a labelled preview; the public launch gate is still open, production
+Windows trust has not been established, and there are no independent
+infrastructure operators. Nothing here should be read as a service-level
+commitment.
 
 ## 1. Principles
 
@@ -24,12 +25,12 @@ service-level commitment.
 | Channel | Purpose | Audience |
 |---|---|---|
 | `dev` | Local and CI builds, not for general use | Contributors |
-| `preview` | Signed preview with explicit known limits | Invited testers |
+| `preview` | Signed preview with explicit known limits | Public beta testers (`0.1.0`) |
 | `stable` | Signed public release | General users |
 | `security` | Out-of-band fix for a supported version | All users |
 
-A build must be labelled with its channel. A test-signed or unsigned artifact
-must never be presented as `stable`.
+A build must be labelled with its channel. A preview-signed, test-signed, or
+unsigned artifact must never be presented as `stable`.
 
 ## 3. Cadence
 
@@ -196,13 +197,14 @@ reporters.
 
 | Item | Status |
 |---|---|
-| Public release | Not published |
-| Production signing | Not configured |
-| Support table | Development-only policy |
-| Named maintainers | Not published |
+| Public release | Preview published (`v0.1.0`); public launch not yet |
+| Production signing | Preview signing configured; CA-issued Windows certificate pending |
+| Support table | Development-only, best-effort preview support |
+| Named maintainers | Repository owner; no support SLA |
 | Public infrastructure | None |
 | Remote monitoring | Not implemented |
-| Launch approval | Not requested |
+| Launch approval | Preview scope approved 2026-12-09; public launch pending |
 
-The project is not in post-launch maintenance. This plan exists so the launch
-gate can be reviewed against a concrete process rather than an intention.
+The project is in preview maintenance, not stable post-launch maintenance. This
+plan exists so the public launch gate can be reviewed against a concrete process
+rather than an intention.

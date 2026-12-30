@@ -1,12 +1,14 @@
 # Known Limitations
 
-**Status:** Public draft for Stage 20
-**Applies to:** Ember `0.1.x` development builds
-**Last updated:** 2026-11-26
+**Status:** Applies to the `0.1.0` public preview
+**Applies to:** Ember `0.1.x`
+**Last updated:** 2026-12-30
 
-Ember has not launched publicly. This document lists product limits and missing
-release evidence so users, reviewers, and operators can judge the project
-without relying on marketing claims.
+Ember `0.1.0` is published as a labelled preview, and its users are the beta
+testers. This document lists product limits and missing release evidence so
+users, reviewers, and operators can judge the project without relying on
+marketing claims. The approved scope, and what the preview does not claim, is in
+[PREVIEW_SCOPE.md](PREVIEW_SCOPE.md).
 
 ## 1. Product limits
 
@@ -37,9 +39,10 @@ without relying on marketing claims.
   them.
 - **UI integration status.** The Kotlin screens are wired to the Rust core for
   lifecycle, identity, library, publish, Explore, downloads, hosting, search,
-  network status, and the two-node lookup/download loop. Explore remains
-  local-only, index providers are optional, and real-device and real-network
-  evidence is still missing.
+  network status, and the two-node lookup/download loop. Demo data, sample
+  records, preview controls, and placeholder settings are removed; unavailable
+  features are shown as unavailable. Explore remains local-only, index providers
+  are optional, and real-device and real-network evidence is still missing.
 - **English-only UI.** Locale-aware formatting and translated resources are not
   complete.
 - **No private transfer mode.** All published content is intended to be
@@ -49,42 +52,51 @@ without relying on marketing claims.
 
 | Area | Status |
 |---|---|
-| Windows 10 runtime | Exercised on Windows 10 19045 |
+| Windows 10 runtime | Exercised on Windows 10 19045: MSI install, launch, close, uninstall, and the portable image |
 | Windows 11 runtime | Not exercised |
-| Android runtime networking | One emulator image reported a listener; no physical device |
+| Windows installer upgrade | Not exercised; `0.1.0` is the first package |
+| Android runtime networking | Not exercised: no physical device, and the build host cannot run an accelerated emulator |
 | Android low-memory and battery behavior | Not measured |
 | Android Doze and sleep/wake | Not measured |
 | Poor Wi-Fi, mobile, IPv6, and network changes | Not measured |
 | Screen readers, 200% text, localization | Not fully exercised |
 | Long-running soak on Android | Not measured |
-| Windows installer upgrade and uninstall | Exercised with test signing |
 | Android APK install and upgrade | Built and signature-verified; not installed on a device |
 
-Windows loopback evidence is real but narrow. It does not prove global-network
-behavior, difficult NAT combinations, or mobile reliability.
+Windows 10 evidence is real but narrow. It does not prove Windows 11 behaviour,
+upgrades, global-network behaviour, difficult NAT combinations, or mobile
+reliability.
 
 ## 3. Release and supply-chain gaps
 
-- Production Android keystore and Windows code-signing certificate are not
-  available. Artifacts are test-signed only.
+- Android artifacts are signed with the project's persistent upload key, which
+  must be reused for every update; losing it blocks upgrades for installed users.
+  Windows artifacts are signed with a self-signed preview certificate, so Windows
+  reports an unknown publisher and the signature chain does not validate. Only a
+  CA-issued Authenticode certificate provides public trust.
 - Gradle dependency locking and SHA-256 verification metadata are enabled and
   committed. The metadata was first generated on Windows and then extended with
   the Linux-only artifacts that CI resolved; CI verifies it on both platforms for
   its task set. A runner that resolves a different artifact still fails closed
   until the metadata is regenerated there.
-- A CycloneDX SBOM and a generated third-party notice bundle are produced by the
-  release script, but no public release has exercised them. Maven licences come
-  from `gradle/maven-licenses.json`, so only three parent-only POMs remain without
-  a licence; the bundle still needs a reviewed pass before release.
+- A CycloneDX SBOM and a generated third-party notice bundle ship with `0.1.0`.
+  The bundle was reviewed for the Kotlin 2.5.0 graph and accepted; the three
+  parent-only POMs without a licence stay listed in
+  [SBOM_REVIEW.md](SBOM_REVIEW.md). Maven licences come from
+  `gradle/maven-licenses.json`.
 - The bundled JDK licence and source-availability files are collected from
   `JAVA_HOME/legal`; this has not been reviewed by counsel.
 - Reproducibility is claimed for inputs and checksums, not bit-identical output.
 - No independent security review has been commissioned.
-- No closed alpha or beta with real users has run.
+- No closed alpha or beta was run. Public users of the preview are the first
+  testers, and no real-user run has been recorded yet.
 - The Windows MSI does not offer an uninstall keep/remove choice for user data.
-- No public release has been signed or published.
+  Uninstall removes the install directory and leaves `%LOCALAPPDATA%\Ember\data`
+  in place.
+- `0.1.0` is the first signed public package. It has no earlier version to
+  upgrade from, so upgrade behaviour is untested until the next release.
 
-These are release blockers, not cosmetic gaps.
+These are gaps for a public launch, not cosmetic issues.
 
 ## 4. Network and interoperability gaps
 
@@ -122,7 +134,7 @@ Ember does not claim:
 - that search covers the whole network;
 - that a local block removes content;
 - that file-safety notices detect malware;
-- that test-signed artifacts are publicly trusted;
+- that the preview-signed Windows artifacts are publicly trusted;
 - that the network is globally available or independently operated;
 - that the protocol is independently implemented;
 - that the product is ready for public launch.
@@ -130,22 +142,21 @@ Ember does not claim:
 ## 7. Launch blockers
 
 Item-by-item status, owners, and required evidence are tracked in
-[LAUNCH_READINESS.md](LAUNCH_READINESS.md). The public launch gate remains closed
-until:
+[LAUNCH_READINESS.md](LAUNCH_READINESS.md). Publishing the `0.1.0` preview did not
+close the public launch gate; the preview is public and labelled, and the gate
+stays closed until:
 
-1. production release signing is configured and verified;
+1. Windows artifacts are signed with a CA-issued Authenticode certificate;
 2. Android runtime, device, and difficult-network evidence is collected;
-3. Windows 11 runtime evidence is collected;
-4. the generated SBOM and notice bundle are reviewed and no component is
-   unexplained;
-5. the security release checklist has no open high-severity item;
-6. the UI is wired to the core for the flows a release claims;
-7. at least one independent client or operator interoperability result exists,
-   or the launch is explicitly scoped as a limited preview without that claim;
-8. the project owner approves the launch, support policy, and public
-   infrastructure plan.
+3. Windows 11 install, launch, upgrade, and uninstall evidence is collected;
+4. the security release checklist has no open high-severity item;
+5. real-user feedback from the preview is recorded with the failures and fixes;
+6. at least one independent client or operator interoperability result exists;
+7. a public infrastructure directory is published if the project endorses
+   operators;
+8. the project owner re-approves the public launch scope.
 
-Items 1–7 are evidence or engineering gaps. Item 8 is a decision that cannot be
+Items 1-7 are evidence or engineering gaps. Item 8 is a decision that cannot be
 made by a coding agent.
 
 ## 8. References

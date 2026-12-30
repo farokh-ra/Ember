@@ -2,14 +2,15 @@
 
 **Current stage:** none in the roadmap; Stages 1-20 and post-roadmap slices
 0-12 are merged to `main`
-**Stage status:** Repository deliverables complete; public launch blocked
-**Last updated:** 2026-12-07
-**Branch:** `main` at `605d640` (PR #46 merge)
-**Pull requests:** none open; PR #46 (`feat/29-provider-search-ui` -> `main`)
-merged slice 12, and PRs #26/#27/#28 merged Stage 19, Stage 20, and the
-launch-readiness follow-up
-**Next stage:** none in the roadmap; close the launch-readiness blockers before
-any public release
+**Stage status:** Repository deliverables complete; `0.1.0` published as a
+labelled public preview, with the public launch gate still closed
+**Last updated:** 2026-12-30
+**Branch:** `main` tagged `v0.1.0`
+**Pull requests:** none open; the preview release records the signed build in
+[release/LAUNCH_READINESS.md](release/LAUNCH_READINESS.md) and the approved
+scope in [release/PREVIEW_SCOPE.md](release/PREVIEW_SCOPE.md)
+**Next stage:** none in the roadmap; close the remaining preview gaps before
+calling it a public launch
 
 ## Post-roadmap UI/core integration
 
@@ -29,9 +30,12 @@ reached slice 12:
   control cancels provider work, and a provider result can be opened and
   downloaded from the details screen. Explore remains local-only by the core
   contract, and the optional index-provider role remains opt-in.
-- The same commit replaces the demo Profile screen with the real signed profile
-  editor and a remote profile route. Local drafts and publish results come from
-  the core, and another identity's record resolves through `lookupProfile`.
+- Slice 12 replaces the demo Profile screen with the real signed profile editor
+  and a remote profile route. Local drafts and publish results come from the
+  core, and another identity's record resolves through `lookupProfile`.
+- The `0.1.0` release removes the demo catalog, preview-state controls, sample
+  data, and placeholder settings from the shipped app. Every screen is driven by
+  the local core or an honest unavailable state.
 
 Slice 12 is merged to `main` as PR #46 (`605d640`), and main CI passed all seven
 jobs. The Gradle portion of the gate was rerun on 2026-12-06 with JDK 21:
@@ -63,8 +67,9 @@ network needs, without pretending that a public launch has happened:
 - Governance, moderation, security disclosure, known-limitations, and
   post-launch maintenance documents. They are drafts for owner approval.
 
-The stage does **not** publish a release, create public infrastructure, or
-satisfy the production launch gate.
+The stage did **not** publish a release, create public infrastructure, or
+satisfy the production launch gate. The `0.1.0` preview was published later as a
+separate release under [release/PREVIEW_SCOPE.md](release/PREVIEW_SCOPE.md).
 
 ## Launch-readiness follow-up
 
@@ -171,25 +176,24 @@ unsigned dry run is local evidence, not a published release.
 
 ## Launch blockers
 
-The public launch gate remains closed. It is tracked item by item, with owners
-and required evidence, in
-[release/LAUNCH_READINESS.md](release/LAUNCH_READINESS.md). The open items are:
+`0.1.0` is published as a labelled public preview. The public launch gate
+remains closed and is tracked item by item, with owners and required evidence,
+in [release/LAUNCH_READINESS.md](release/LAUNCH_READINESS.md). The open items
+are:
 
-1. production Android keystore and Windows code-signing certificate;
+1. Windows artifacts signed with a CA-issued Authenticode certificate;
 2. Android runtime, device, low-memory, battery, Doze, and poor-network evidence;
-3. Windows 11 runtime evidence;
+3. Windows 11 runtime evidence, plus an upgrade once a second package exists;
 4. independent client or operator interoperability evidence;
 5. a public infrastructure directory with independent operators;
-6. UI wiring is complete for the flows the integration claims, but release-level
-   evidence on real devices and networks is still missing;
-7. closed alpha or beta feedback;
-8. project-owner approval of launch, support, governance, and infrastructure
-   policy.
+6. real-user feedback from the preview, recorded with failures and fixes;
+7. project-owner re-approval of the public launch scope.
 
-A coding agent cannot supply production signing material, independent
-interoperability evidence, a public infrastructure directory, closed alpha/beta
-feedback, or owner approval. Windows 11 and Android runtime evidence also need
-prepared hardware: this machine is Windows 10 and has no Android emulator.
+A coding agent cannot supply CA-issued signing material, independent
+interoperability evidence, a public infrastructure directory, or real-user
+feedback. Windows 11 and Android runtime evidence also need prepared hardware:
+this machine is a Windows 10 VMware guest with no nested virtualization, so it
+cannot run an accelerated Android emulator.
 
 ## Stage 19 summary
 
@@ -220,7 +224,7 @@ Verified evidence:
 | Idle CPU | 0.021% |
 | 180-second growth | 0.9 MiB |
 
-The artifacts are test-signed. The self-signed Windows certificate reports
+These Stage 19 artifacts were test-signed. The self-signed Windows certificate reports
 `UnknownError` trust, and the Android signature is valid but not publicly
 trusted. See [STAGE_19.md](progress/STAGE_19.md) for the full record.
 
@@ -236,29 +240,26 @@ trusted. See [STAGE_19.md](progress/STAGE_19.md) for the full record.
   not published while no independent operator exists.
 - Network health remains local-only. Any future reporting needs explicit
   opt-in, preview, aggregation, suppression, and a privacy review.
-- Test-signed artifacts are never described as a public release.
+- Preview-signed artifacts are labelled as a preview and are never described as
+  publicly trusted or as a public launch.
 - No launch date is promised.
 
 ## Exact next action
 
-No roadmap stage remains. The next milestone is the public launch, and the gate
-is still closed. Work in this order:
+No roadmap stage remains. `0.1.0` is published as a labelled preview with
+`v0.1.0`; the public launch gate is still closed. Work in this order:
 
-1. Collect Android device/emulator evidence (startup, import, publish, profile
-   draft/publish, provider search and cancellation, download, Doze, low-memory,
-   battery, and poor-network) and Windows 11 runtime evidence on prepared
-   hardware.
-2. Supply the production Android keystore and Windows code-signing material,
-   then build and verify signed artifacts. Signing keys stay outside the
-   repository.
-3. Reproduce the reviewed SBOM and third-party notice bundle in the signed
-   release build, keeping the exception counts in
-   [release/SBOM_REVIEW.md](release/SBOM_REVIEW.md) visible.
-4. Run a closed alpha or beta and record failures and fixes.
-5. Recruit an independent client implementer or operator, or explicitly scope a
-   limited preview without an interoperability claim.
-6. Obtain owner approval for governance, disclosure, directory, and launch
-   policy.
-7. Re-run the full release gate from a clean tag (`build-native.ps1`,
+1. Collect Android device evidence (startup, import, publish, profile,
+   provider search and cancellation, download, Doze, low-memory, battery, and
+   poor-network) and Windows 11 install, launch, upgrade, and uninstall evidence
+   on prepared hardware.
+2. Buy and install a CA-issued Windows Authenticode certificate and re-sign.
+   Keep the Android keystore backed up; it cannot be replaced without breaking
+   updates.
+3. Record real-user reports from the preview, with failures and fixes, so L7 has
+   evidence.
+4. Recruit an independent client implementer or operator; publish the operator
+   directory only once independent operators exist.
+5. Re-run the full release gate from a clean tag (`build-native.ps1`,
    `build.ps1 -WithDependencyScan`, signed packaging, and verification) and
    publish only from a green, reviewed build.

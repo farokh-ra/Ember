@@ -32,7 +32,7 @@ both the delivered artifacts and the closed launch gate.
 | Capacity through community nodes | Operator guidance and directory policy | No community nodes known |
 | Backward compatibility and migration policy | Versioning, update/rollback, and known-limitations docs | Drafted |
 | Release notes, known limitations, advisories | `KNOWN_LIMITATIONS.md`, `POST_LAUNCH_MAINTENANCE.md`, existing release notes | Known limitations current; no advisory |
-| Public Android and Windows releases | Test-signed Stage 19 artifacts only | Not published |
+| Public Android and Windows releases | Preview-signed `0.1.0` artifacts published from `v0.1.0` | Preview published; public launch not yet |
 | Governance policy | `docs/governance/GOVERNANCE.md` | Drafted; owner approval pending |
 | Post-launch maintenance plan | `docs/release/POST_LAUNCH_MAINTENANCE.md` | Drafted |
 
@@ -230,3 +230,35 @@ readiness, not a new stage:
 5. Obtain owner approval for governance, disclosure, directory, and launch
    policies.
 6. Re-run the full release gate before any public artifact is published.
+
+## 11. 2026-12-09 and 2026-12-30 updates
+
+The stage text above is the record at the end of Stage 20. Since then:
+
+- The SBOM and notice bundle review closed and the owner accepted it (L4, PR
+  #53).
+- A persistent Android upload keystore and a self-signed Windows preview
+  certificate were generated, stored outside the repository, and configured as
+  six release secrets. CI run `48331772308` produced the signed `0.1.0`
+  artifacts and verification passed; the Windows chain is untrusted, so this is
+  preview signing, not public trust.
+- Windows 10 19045 runtime evidence was recorded: MSI install, launch, close,
+  uninstall, and the portable image. The exercise found a close-path hang that
+  left `Ember.exe` running with no window; it was fixed in `7d179f8`. Windows 11
+  and upgrade evidence remain open.
+- Android runtime evidence is still blocked: the host is a VMware guest without
+  nested virtualization, so no accelerated emulator can run.
+- The owner approved a labelled public preview without an interoperability claim
+  and without an operator directory, and replaced the closed beta with public
+  beta testers. That decision is recorded in
+  [PREVIEW_SCOPE.md](../release/PREVIEW_SCOPE.md).
+- On 2026-12-30 the no-demo `0.1.0` build was published from `v0.1.0` under that
+  scope. The demo catalog, preview controls, sample data, and placeholder
+  settings were removed, leaving every screen core-driven or honestly
+  unavailable. The tag-triggered release workflow builds and signs the artifact
+  set with the preview keys.
+
+The public launch gate is still closed on a CA-issued Windows certificate,
+Android and Windows 11 runtime evidence, real-user feedback, and
+interoperability. See
+[LAUNCH_READINESS.md](../release/LAUNCH_READINESS.md) for the current status.

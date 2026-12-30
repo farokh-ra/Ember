@@ -10,6 +10,7 @@ Ember 0.1.0.
 | [SIGNING_AND_REPRODUCIBILITY.md](SIGNING_AND_REPRODUCIBILITY.md) | Signing inputs, checksums, verification, WiX pin, CI workflow, and reproducibility limits. |
 | [UPDATE_AND_ROLLBACK.md](UPDATE_AND_ROLLBACK.md) | Windows and Android upgrade, downgrade, data, and channel policy. |
 | [RELEASE_NOTES_0.1.0.md](RELEASE_NOTES_0.1.0.md) | User-facing release notes, install, upgrade, and known limits. |
+| [PREVIEW_SCOPE.md](PREVIEW_SCOPE.md) | Owner-approved `0.1.0` preview scope: claims, non-claims, support, disclosure, and the path to a public launch. |
 | [ACCESSIBILITY_AND_LOCALIZATION.md](ACCESSIBILITY_AND_LOCALIZATION.md) | What is tested, what is missing, and the review plan. |
 | [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | Product limits, platform evidence gaps, and public-launch blockers. |
 | [LAUNCH_READINESS.md](LAUNCH_READINESS.md) | Single source of truth for the launch gate: items, owners, evidence, and the SBOM review status. |
@@ -46,17 +47,18 @@ A release is publishable only when all of these are true:
 7. The performance and compatibility reports are updated with current numbers.
 8. The security release checklist has no open high-severity item.
 
-Gates 5 and 6 are not satisfied by Stage 19 for Android because no device or
-emulator was available. A production release remains blocked on that evidence
-and on production signing material.
+Gates 5 and 6 are not satisfied for Android: no device is available and the
+build host cannot run an accelerated emulator. The `0.1.0` preview was published
+with that gap and with preview signing, under the approved scope in
+[PREVIEW_SCOPE.md](PREVIEW_SCOPE.md); gate 5 was exercised on Windows 10 only.
 
-Stage 20 adds the public protocol, governance, disclosure, infrastructure,
-known-limitations, and maintenance documents, but it does not close those gates.
-Current status, owners, and evidence requirements are tracked in
+`v0.1.0` is the first signed public package and is labelled as a preview. A
+public launch stays blocked on a CA-issued Windows certificate, Android and
+Windows 11 runtime evidence, an upgrade run, and real-user feedback. Current
+status, owners, and evidence requirements are tracked in
 [LAUNCH_READINESS.md](LAUNCH_READINESS.md); the narrative gaps are in
 [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) and
-[../progress/STAGE_20.md](../progress/STAGE_20.md). No public release has been
-published.
+[../progress/STAGE_20.md](../progress/STAGE_20.md).
 
 ## Crash reporting
 

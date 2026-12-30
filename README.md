@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/farokh-ra/Ember/actions/workflows/ci.yml"><img src="https://github.com/farokh-ra/Ember/actions/workflows/ci.yml/badge.svg?branch=main&amp;style=flat-square" alt="CI" /></a>
-  <img src="https://img.shields.io/badge/status-launch%20readiness%20pending-D29922?style=flat-square" alt="Launch readiness pending" />
+  <img src="https://img.shields.io/badge/status-public%20preview-1F6FEB?style=flat-square" alt="Public preview" />
   <img src="https://img.shields.io/badge/license-proprietary-B91C1C?style=flat-square" alt="Proprietary license" />
   <img src="https://img.shields.io/badge/Android-28%2B-3DDC84?style=flat-square&amp;logo=android&amp;logoColor=white" alt="Android 28+" />
   <img src="https://img.shields.io/badge/Windows-10%2F11-0078D4?style=flat-square&amp;logo=windows11&amp;logoColor=white" alt="Windows 10 and 11" />
@@ -33,15 +33,17 @@
 > viewable, but public visibility grants no right to copy, modify, distribute,
 > or reuse the source. See [LICENSE.md](LICENSE.md).
 >
-> **Stage 20 is merged into `feat/19-release`** as merge commit `4f38a8a` (PR
-> #27). The launch-readiness follow-up is PR #28, stacked on `feat/19-release`.
-> **Stage 19 is merged into `main`** as `2c2b7cf` (PR #26). **Stage 18 is merged
-> into `main`** as `8876350`, and **Stages 16 and 17 are merged** through PR #24.
+> **Ember 0.1.0 is published as a labelled public preview.** Users of this
+> release are the beta testers. The Windows artifacts are signed with a
+> self-signed preview certificate, Android runtime evidence and Windows 11
+> evidence are still missing, and no interoperability or operator directory is
+> claimed. The approved scope is in
+> [Preview Scope](docs/release/PREVIEW_SCOPE.md); the remaining gaps are in
+> [Known Limitations](docs/release/KNOWN_LIMITATIONS.md) and the
+> [Launch Readiness Tracker](docs/release/LAUNCH_READINESS.md).
 >
-> Stage 20 does not mean Ember has launched. Production signing, Android runtime
-> evidence, independent-client interoperability, public infrastructure, and
-> project-owner launch approval are still missing. See
-> [Known Limitations](docs/release/KNOWN_LIMITATIONS.md).
+> **Stages 1-20 and post-roadmap slices 0-12 are merged to `main`.** The roadmap
+> is complete; the remaining work is launch readiness, not new stages.
 
 ## Overview
 
@@ -63,7 +65,7 @@ rewrites the original signed record.
 
 | Property | Detail |
 |---|---|
-| **Current stage** | 20 repository deliverables complete; public launch blocked |
+| **Current stage** | Roadmap complete; `0.1.0` published as a public preview |
 | **Platforms** | Android 8.0+ (API 28) · Windows 10/11 x64 |
 | **UI** | Kotlin 2.5.0 · Compose Multiplatform 1.13.0 |
 | **Core** | Rust 1.99.1 · ABI 1 · FFI interface 1.11.0 · 51 callable methods |
@@ -111,25 +113,26 @@ rewrites the original signed record.
 | Area | State |
 |---|---|
 | Core foundations through Stage 18 | Complete on Windows loopback; Stage 18 merged |
-| Stage 19 release engineering | Merged as `2c2b7cf`; test-signed, with Android runtime and production signing pending |
-| Stage 20 launch and governance | Repository deliverables complete; public launch blocked |
-| Android and Windows applications | Shared clickable UI prototype with visibly labelled demo data |
+| Stage 19 release engineering | Release pipeline signed with preview keys in `0.1.0`; Android runtime evidence and production Windows trust pending |
+| Stage 20 launch and governance | Repository deliverables complete; `0.1.0` published as a labelled public preview |
+| Android and Windows applications | Shared Compose UI wired to the Rust core for lifecycle, identity, import, publish, Explore, downloads, hosting, search, and network status (slices 0-12) |
 | Windows networking, transfer, profiles, publishing, hosting, search | Verified on Windows loopback |
 | Android runtime networking, hosting, search, and security | Libraries cross-build; on-device evidence deferred |
 | Local and distributed search | Complete; provider role is opt-in |
 | Multi-peer transfer | Complete on `feat/17-multi-peer`; up to four sources per download |
 | Local blocking, abuse reports, and safe-file notices | Complete at the core and network layers; UI binding pending |
-| Windows installer and signed release pipeline | Per-user MSI, portable ZIP, APK/AAB, checksums, manifest, SBOM, and notices; test-signed only |
-| Launch-readiness supply chain | Gradle locks and verification metadata committed; SBOM and notices generated; public-release review pending |
+| Windows installer and signed release pipeline | Per-user MSI, portable ZIP, APK/AAB, checksums, manifest, SBOM, and notices; preview-signed (self-signed Windows certificate) |
+| Launch-readiness supply chain | SBOM and notices reviewed and accepted (L4) and shipped with `0.1.0`; Windows production trust pending |
 
 ### Honest limits
 
-- The Kotlin screens still use demo data and are not wired to the Rust core for
-  networking, publishing, hosting, or search flows. Explore and Search show
-  honest coverage, partial, pagination, and offline labels over sample records.
-- Android JNI execution, on-device networking, transfer, profile, publishing,
-  replication, and search are not exercised locally. The Android libraries
-  compile and export-check; the JNI shim is tested through a Windows-hosted JVM
+- The Compose shell is wired to the Rust core for lifecycle, identity, import,
+  publish, Explore, downloads, hosting, search, and network status. Local
+  blocking and abuse reports are complete in the core; the UI does not expose
+  them yet.
+- Windows and Android libraries compile together, but Android JNI execution,
+  on-device networking, transfer, profile, publishing, replication, and search
+  are not exercised locally. The JNI shim is tested through a Windows-hosted JVM
   proxy.
 - Global-network behavior is not claimed yet. Current integration evidence is
   Windows loopback with configurable bootstrap and relay infrastructure.
@@ -139,9 +142,9 @@ rewrites the original signed record.
 - No public infrastructure directory is published. The directory and health
   measurement documents are policies, not evidence that community capacity
   exists.
-- Stage 20 governance, disclosure, moderation, and maintenance documents are
-  proposals awaiting project-owner approval. They do not make Ember launched,
-  supported, or production-ready.
+- The `0.1.0` preview has best-effort support and no SLA. It is not a public
+  launch, and its remaining gaps are listed in
+  [Known Limitations](docs/release/KNOWN_LIMITATIONS.md).
 - Distributed search coverage is inherently partial. Index providers are
   optional peers, not authorities, and search never claims complete network
   coverage.
@@ -159,12 +162,13 @@ rewrites the original signed record.
   privacy review record this as a pre-release gap.
 - The Windows installer is a per-user MSI, not an Inno Setup EXE. It installs
   under `%LOCALAPPDATA%\Ember` without elevation and supports upgrades through a
-  stable UUID. It does not yet offer an uninstall keep/remove choice for user
-  data; the packaged UI stores no core data, so this must be added before core
-  data is wired in.
-- Release artifacts were test-signed with an ephemeral Android key and a
-  self-signed Windows certificate. Production signing material was not available,
-  so the artifacts are verifiable but not publicly trusted.
+  stable UUID. It does not offer an uninstall keep/remove choice for user data;
+  uninstall removes the install directory and leaves `%LOCALAPPDATA%\Ember\data`
+  in place.
+- Release artifacts are signed with the project's persistent Android upload key
+  and a self-signed Windows preview certificate. A CA-issued Windows certificate
+  is not available, so the Windows artifacts are verifiable but not publicly
+  trusted.
 - Android runtime, low-memory device, battery, poor-network, mobile, and IPv6
   evidence is still missing.
 - Gradle dependency locking and SHA-256 verification metadata are committed, and
@@ -174,11 +178,12 @@ rewrites the original signed record.
   and checksums, not bit-identical output.
 - The notice bundle is generated best-effort. Maven licences come from a
   committed map resolved from cached POMs; only three parent-only POMs remain
-  without a licence, and CI rejects map drift. A public release still needs a
-  reviewed bundle with no unexplained component.
-- No public release has exercised the supply-chain artifacts, and no lawyer has
-  reviewed the notice bundle. The full gate, with owners and required evidence,
-  is tracked in [docs/release/LAUNCH_READINESS.md](docs/release/LAUNCH_READINESS.md).
+  without a licence, and CI rejects map drift. The reviewed bundle ships with
+  the `0.1.0` preview; later dependency changes need a fresh review.
+- The `0.1.0` preview release has exercised the supply-chain artifacts, but no
+  independent audit or lawyer has reviewed the notice bundle. The full gate,
+  with owners and required evidence, is tracked in
+  [docs/release/LAUNCH_READINESS.md](docs/release/LAUNCH_READINESS.md).
 
 ## Architecture
 
@@ -280,8 +285,8 @@ merged into `main`.
 | 16 | Local and distributed search | Complete and merged |
 | 17 | Multi-peer downloads and advanced resilience | Complete and merged |
 | 18 | Threat model, abuse tests, dependency and protocol hardening | Complete on Windows loopback; merged |
-| 19 | Signed releases, installers, performance, parity, and release evidence | Complete and test-signed; merged as `2c2b7cf`; Android runtime and production signing pending |
-| 20 | Global launch and network governance | Repository deliverables complete; public launch blocked |
+| 19 | Signed releases, installers, performance, parity, and release evidence | Complete; merged as `2c2b7cf`; `0.1.0` is preview-signed, with Android runtime and production Windows trust pending |
+| 20 | Global launch and network governance | Repository deliverables complete; `0.1.0` published as a labelled preview, public launch blocked |
 
 **Stage 19 scope:** per-user Windows MSI and portable package, signed Android
 APK/AAB pipeline, checksums and release manifest, performance and compatibility
@@ -294,9 +299,11 @@ public release.
 policy, interoperability and self-conformance suite, bootstrap and relay
 directory policy, privacy-preserving health design, governance and moderation
 principles, security disclosure process, known limitations, and post-launch
-maintenance plan. The stage does not publish a release or create public
-infrastructure. Production signing, Android runtime evidence, independent
-interoperability, and owner approval remain launch blockers.
+maintenance plan. The stage did not publish a release or create public
+infrastructure. The subsequent `0.1.0` public preview was published separately
+under [Preview Scope](docs/release/PREVIEW_SCOPE.md). Production signing, Android
+runtime evidence, independent interoperability, and owner approval remain launch
+blockers.
 
 **Launch-readiness follow-up (PR #28):** Gradle dependency locking, SHA-256
 verification metadata, a CycloneDX SBOM, a third-party notice bundle, and the

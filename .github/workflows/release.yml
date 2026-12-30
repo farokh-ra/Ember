@@ -129,7 +129,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $directory = "dist/${{ steps.release.outputs.version }}"
+          $version = "${{ steps.release.outputs.version }}"
+          $directory = "dist/$version"
+          # A versioned notes file carries the preview scope and known limits;
+          # fall back to generated notes when a release has no notes file.
+          $notes = "docs/release/RELEASE_NOTES_$version.md"
+          if (Test-Path $notes) {
+            $notesArgs = @("--notes-file", $notes)
+          } else {
+            $notesArgs = @("--generate-notes")
+          }
           gh release create "${{ github.ref_name }}" (Get-ChildItem $directory -File | ForEach-Object FullName) `
-            --title "Ember ${{ steps.release.outputs.version }}" `
-            --generate-notes
+            --title "Ember $version" @notesArgs

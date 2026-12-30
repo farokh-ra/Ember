@@ -1,6 +1,8 @@
 # Performance report - Ember 0.1.0
 
 **Measured:** 2026-11-26
+**Updated:** 2026-12-30 (measurements below are from the Stage 19 package; the
+core-wired no-demo `0.1.0` package has not been re-measured)
 **Platform:** Windows 10 Pro 22H2 (build 19045), x64
 **Artifact:** jpackage application image and per-user MSI built from this
 repository at the Stage 19 commit
@@ -53,9 +55,10 @@ with the image measurement. The portable ZIP started in **2,890 ms**.
 
 ## 4. Interpretation
 
-- The first window appears in under three seconds on this machine. Most of the
-  time is JVM and Compose/Skiko initialisation; the UI itself is a demo shell and
-  does no network or database work at startup.
+- The first window appeared in under three seconds on this machine. Most of the
+  time is JVM and Compose/Skiko initialisation. These measurements were taken on
+  the Stage 19 package before the UI was wired to the core; the core-wired
+  no-demo `0.1.0` package has not been re-measured.
 - Idle CPU is effectively zero. A hidden or unfocused window does not spin, and
   the 180-second soak grew the working set by less than 1 MiB, which is within
   normal JVM heap noise for an idle window.
@@ -96,8 +99,8 @@ measured on real low-memory and modern devices before a public release.
 | Poor Wi-Fi, mobile data, IPv4/IPv6, network changes | No shaped network, mobile radio, or device. |
 | Long-running transfer throughput and reliability | No live multi-peer network; earlier stages measured scheduler simulations and loopback transfers only. |
 | Sleep/wake cycles | Suspending the shared machine is unsafe for this environment. |
-| Disk I/O under concurrent transfers | UI is not yet wired to the core, so a realistic workload cannot be driven from the packaged app. |
-| Network overhead | No runtime networking in the packaged UI. |
+| Disk I/O under concurrent transfers | The core-wired UI is not driven by a packaged performance benchmark for concurrent transfers. |
+| Network overhead | No runtime networking benchmark has been recorded on the packaged UI. |
 
 These are release-evidence gaps, not passes. They are repeated in
 [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md).
@@ -111,10 +114,10 @@ These are release-evidence gaps, not passes. They are repeated in
   packaged into the app image and the MSI rather than copied after packaging.
 - The desktop package uses a minimal jlink runtime selected by Compose Desktop;
   `includeAllModules` is not enabled.
-- No chunk-size, hashing, or database-index change was made. Those paths are not
-  exercised by the packaged demo UI, and changing them without a realistic
-  workload would be unverified churn. A benchmark harness belongs with the UI
-  integration work.
+- No chunk-size, hashing, or database-index change was made. Those paths are
+  covered by core tests but not by a packaged performance benchmark, and
+  changing them without a realistic workload would be unverified churn. A
+  packaged benchmark harness remains follow-up work.
 - Android minification is disabled. R8 shrinking was not introduced because it
   cannot be regression-tested without a device or emulator.
 
